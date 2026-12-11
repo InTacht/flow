@@ -1,0 +1,54 @@
+[package]
+name = "flow-platform-tui"
+description = "FLOW surfaces embedded in a terminal grid."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["js", "websocket", "updater", "net", "svg"]
+js = ["flow-engine/js"]
+run-app = []
+dev = ["js", "websocket", "updater", "dep:flow-dev", "dep:flow-testing", "dep:serde_json", "dep:ureq", "net"]
+
+# The native WebSocket client (tokio-tungstenite, rustls). Without it
+# `connect` of `websocket` rejects with ERR_FEATURE_UNAVAILABLE_ON_PLATFORM.
+websocket = ["flow-engine/websocket"]
+# App self-updates (`@intacht/flow/updater`). Without it a check finds no update.
+updater = ["flow-engine/updater"]
+
+# HTTP: `fetch` and remote images (ureq, rustls). Without it `fetch`
+# rejects and an `<Image>` shows only files, assets and inline data.
+net = ["flow-engine/net", "flow-kernel/loader"]
+# SVG images, drawn by the shared rasterizer (`flow-kernel` feature `svg`).
+svg = ["flow-kernel/svg"]
+
+[dependencies]
+flow-dev = { workspace = true, optional = true, features = ["client"] }
+flow-testing = { workspace = true, optional = true, features = ["agent"] }
+serde_json = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+flow-kernel.workspace = true
+flow-base = { workspace = true, features = ["editor", "emoji-picker", "highlight", "plot", "rich-editor", "term"] }
+flow-engine.workspace = true
+ratatui-core.workspace = true
+ratatui-widgets.workspace = true
+unicode-width.workspace = true
+# Image views: decoding (`image.rs`) and the PNG the kitty graphics protocol
+# carries, base64-encoded.
+image = { workspace = true, features = ["gif", "jpeg", "webp"] }
+base64.workspace = true
+unicode-segmentation.workspace = true
+crossbeam-channel.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+flow-bundler.workspace = true

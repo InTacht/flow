@@ -1,0 +1,170 @@
+// The base domain of the API's test apps (docs/dev/compatibility.md):
+// each case is a module of its own, shown alone when the script taps
+// `id:case-<case>` (a one-point view over the corner, out of the layout);
+// the steps after it are that case's.
+import { type JSX, View, mount, signal } from "@intacht/flow";
+import { Window } from "@intacht/flow/desktop";
+import BaseStatusBar from "./base-status-bar";
+import BaseAccordion from "./base-accordion";
+import BaseAlertDialog from "./base-alert-dialog";
+import BaseAvatar from "./base-avatar";
+import BaseButton from "./base-button";
+import BaseCarousel from "./base-carousel";
+import BaseCheckbox from "./base-checkbox";
+import BaseCollapsible from "./base-collapsible";
+import BaseColorPicker from "./base-color-picker";
+import BaseCollapsibleReveal from "./base-collapsible-reveal";
+import BaseDialog from "./base-dialog";
+import BaseDialogBackdrop from "./base-dialog-backdrop";
+import BaseDataTable from "./base-data-table";
+import BaseDataTableActivate from "./base-data-table-activate";
+import BaseDataTableFitGrow from "./base-data-table-fit-grow";
+import BaseDiff from "./base-diff";
+import BaseDock from "./base-dock";
+import BaseDockTabScroll from "./base-dock-tab-scroll";
+import BaseDockRenderHandle from "./base-dock-render-handle";
+import BaseDockToolbar from "./base-dock-toolbar";
+import BaseSplitView from "./base-split-view";
+import BaseEditor from "./base-editor";
+import BaseHoverCard from "./base-hover-card";
+import BaseLink from "./base-link";
+import BaseNavPage from "./base-nav-page";
+import BaseNavHeaderItems from "./base-nav-header-items";
+import BaseNavStack from "./base-nav-stack";
+import BaseNavStackChange from "./base-nav-stack-change";
+import BaseNumberInput from "./base-number-input";
+import BaseOtpInput from "./base-otp-input";
+import BasePagination from "./base-pagination";
+import BasePopups from "./base-popups";
+import BaseMenuChecked from "./base-menu-checked";
+import BaseMenuButton from "./base-menu-button";
+import BasePlot from "./base-plot";
+import BaseProgress from "./base-progress";
+import BaseTerminal from "./base-terminal";
+import BaseTable from "./base-table";
+import BaseRadio from "./base-radio";
+import BaseResizable from "./base-resizable";
+import BaseRichEditorContentSize from "./base-rich-editor-content-size";
+import BaseRichEditorExtensions from "./base-rich-editor-extensions";
+import BaseRichEditorAccessory from "./base-rich-editor-accessory";
+import BaseRichEditorComposition from "./base-rich-editor-composition";
+import BaseRichEditorKit from "./base-rich-editor-kit";
+import BaseRichEditorPasteHooks from "./base-rich-editor-paste-hooks";
+import BaseRichEditorNodeView from "./base-rich-editor-node-view";
+import BaseRichEditorSession from "./base-rich-editor-session";
+import BaseRichEditorTables from "./base-rich-editor-tables";
+import BaseRichEditorView from "./base-rich-editor-view";
+import BaseSafeAreaKeyboard from "./base-safe-area-keyboard";
+import BaseCombobox from "./base-combobox";
+import BaseCommand from "./base-command";
+import BaseDatePicker from "./base-date-picker";
+import BaseEmojiPicker from "./base-emoji-picker";
+import BaseScrollbar from "./base-scrollbar";
+import BaseSelect from "./base-select";
+import BaseSelectableView from "./base-selectable-view";
+import BaseSlider from "./base-slider";
+import BaseSwitch from "./base-switch";
+import BaseTabs from "./base-tabs";
+import BaseTabsOrientation from "./base-tabs-orientation";
+import BaseTextView from "./base-text-view";
+import BaseTimeField from "./base-time-field";
+import BaseToast from "./base-toast";
+import BaseToggle from "./base-toggle";
+import BaseTitleBar from "./base-title-bar";
+import BaseToolbar from "./base-toolbar";
+import BaseTree from "./base-tree";
+import BaseTreeSlots from "./base-tree-slots";
+import BaseToken from "./base-token";
+import BaseSetTheme from "./base-set-theme";
+import BaseTransitionShader from "./base-transition-shader";
+
+const cases: Record<string, () => JSX.Element> = {
+  "base-status-bar": BaseStatusBar,
+  "base-accordion": BaseAccordion,
+  "base-alert-dialog": BaseAlertDialog,
+  "base-avatar": BaseAvatar,
+  "base-button": BaseButton,
+  "base-carousel": BaseCarousel,
+  "base-dialog": BaseDialog,
+  "base-dialog-backdrop": BaseDialogBackdrop,
+  "base-data-table": BaseDataTable,
+  "base-data-table-activate": BaseDataTableActivate,
+  "base-data-table-fit-grow": BaseDataTableFitGrow,
+  "base-diff": BaseDiff,
+  "base-dock": BaseDock,
+  "base-dock-tab-scroll": BaseDockTabScroll,
+  "base-dock-render-handle": BaseDockRenderHandle,
+  "base-dock-toolbar": BaseDockToolbar,
+  "base-split-view": BaseSplitView,
+  "base-editor": BaseEditor,
+  "base-hover-card": BaseHoverCard,
+  "base-link": BaseLink,
+  "base-nav-page": BaseNavPage,
+  "base-nav-header-items": BaseNavHeaderItems,
+  "base-nav-stack": BaseNavStack,
+  "base-nav-stack-change": BaseNavStackChange,
+  "base-number-input": BaseNumberInput,
+  "base-otp-input": BaseOtpInput,
+  "base-pagination": BasePagination,
+  "base-popups": BasePopups,
+  "base-menu-checked": BaseMenuChecked,
+  "base-menu-button": BaseMenuButton,
+  "base-safe-area-keyboard": BaseSafeAreaKeyboard,
+  "base-text-view": BaseTextView,
+  "base-selectable-view": BaseSelectableView,
+  "base-switch": BaseSwitch,
+  "base-checkbox": BaseCheckbox,
+  "base-radio": BaseRadio,
+  "base-resizable": BaseResizable,
+  "base-rich-editor-content-size": BaseRichEditorContentSize,
+  "base-rich-editor-extensions": BaseRichEditorExtensions,
+  "base-rich-editor-composition": BaseRichEditorComposition,
+  "base-rich-editor-accessory": BaseRichEditorAccessory,
+  "base-rich-editor-kit": BaseRichEditorKit,
+  "base-rich-editor-paste-hooks": BaseRichEditorPasteHooks,
+  "base-rich-editor-node-view": BaseRichEditorNodeView,
+  "base-rich-editor-session": BaseRichEditorSession,
+  "base-rich-editor-view": BaseRichEditorView,
+  "base-rich-editor-tables": BaseRichEditorTables,
+  "base-tabs": BaseTabs,
+  "base-tabs-orientation": BaseTabsOrientation,
+  "base-toggle": BaseToggle,
+  "base-title-bar": BaseTitleBar,
+  "base-toolbar": BaseToolbar,
+  "base-tree": BaseTree,
+  "base-tree-slots": BaseTreeSlots,
+  "base-collapsible": BaseCollapsible,
+  "base-color-picker": BaseColorPicker,
+  "base-collapsible-reveal": BaseCollapsibleReveal,
+  "base-plot": BasePlot,
+  "base-progress": BaseProgress,
+  "base-terminal": BaseTerminal,
+  "base-combobox": BaseCombobox,
+  "base-command": BaseCommand,
+  "base-date-picker": BaseDatePicker,
+  "base-emoji-picker": BaseEmojiPicker,
+  "base-scrollbar": BaseScrollbar,
+  "base-select": BaseSelect,
+  "base-slider": BaseSlider,
+  "base-table": BaseTable,
+  "base-time-field": BaseTimeField,
+  "base-toast": BaseToast,
+  "base-token": BaseToken,
+  "base-set-theme": BaseSetTheme,
+  "base-transition-shader": BaseTransitionShader,
+};
+const shown = signal("");
+
+mount(() => <Window id="main">{() => (
+  <>
+    {() => {
+      const Case = cases[shown()];
+      return Case ? <Case /> : null;
+    }}
+    <View style={{ position: "absolute", left: 0, top: 0, flexDirection: "row" }}>
+      {Object.keys(cases).map(name => (
+        <View testID={`case-${name}`} style={{ width: 1, height: 1 }} onPress={() => shown.set(name)} />
+      ))}
+    </View>
+  </>
+)}</Window>);

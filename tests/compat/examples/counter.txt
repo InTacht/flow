@@ -1,0 +1,16 @@
+expect Current value
+expect Recent values: 0
+tap text:+1
+expect Recent values: 1
+tap text:+1
+expect Recent values: 2
+tap text:−1
+expect Recent values: 3
+expect • 2
+covers [flow] mount
+covers [flow] signal
+covers [flow] View
+covers [flow] Text
+covers [flow:rt] bindProp
+covers [flow:rt] each
+covers [events] onPress

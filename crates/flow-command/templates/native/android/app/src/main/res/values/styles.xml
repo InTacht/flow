@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The platform's Material theme, as FLOW's own packages use: light here,
+         dark in values-night. The app draws edge to edge (MainActivity). -->
+    <style name="FlowTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>

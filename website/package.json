@@ -1,0 +1,20 @@
+{
+  "name": "flow-dev",
+  "private": true,
+  "version": "0.1.0",
+  "description": "flow.xqua.dev static site (Cloudflare Workers static assets)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "./build.sh",
+    "dev": "./build.sh && wrangler dev --ip 0.0.0.0 --port 8792 --live-reload",
+    "deploy": "./build.sh && wrangler deploy",
+    "deploy:dry-run": "./build.sh && wrangler deploy --dry-run",
+    "types": "wrangler types",
+    "check": "./build.sh && wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "^4.51.0"
+  }
+}

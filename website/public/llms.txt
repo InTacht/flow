@@ -1,0 +1,30 @@
+# Flow
+
+> Flow is an open-source app framework backed by Rust and TypeScript (`@intacht/flow`, `@intacht/flow/base`, `@intacht/flow-ui`). One codebase targets iOS, Android, macOS, Windows, Linux, web, GPUI, and terminal apps.
+
+Repository: https://github.com/InTacht/flow
+Site: https://flow.xqua.dev
+
+## Install CLI
+
+```sh
+curl -fsSL https://flow.xqua.dev/install.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://flow.xqua.dev/install.ps1 | iex
+```
+
+Later CLI upgrades: `flow upgrade`.
+
+## Core Docs (in repository)
+
+- `README.md`: quickstart, platforms, maintainer workflow, and layout
+- `docs/engine.md`: framework overview, platform backends, and acknowledgements
+- `docs/native-hosts.md`: iOS and Android host projects (`flow native`)
+- `docs/ota-and-trust.md`: signed `.fpkg` OTA packages and trust store contract
+- `docs/dev/README.md`: engine internals and developer documentation index
+- `skills/flow/SKILL.md`: coding guides and recipes for TSX, mixed TSX + Rust (`flowm`), and pure Rust apps
+- `skills/flow-design-guides/SKILL.md`: UI design, accessibility, and motion standards

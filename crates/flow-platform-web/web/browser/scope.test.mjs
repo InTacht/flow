@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { configureAPIs } from "./scope.js";
+
+test("desktop tray and global shortcuts retain their off-platform behavior", async () => {
+  const desktop = {};
+  const modules = { exports: new Map([["@intacht/flow/desktop", desktop]]) };
+  configureAPIs({}, modules, {}, () => true, { titleBar: () => ({ height: 0 }) });
+  assert.equal(desktop.isAvailable, false);
+  desktop.Tray.set({ tooltip: "Gallery", menu: [] });
+  desktop.Tray.set(null);
+  let pressed = false;
+  const registered = desktop.GlobalShortcut.register("ctrl+alt+k", () => { pressed = true; });
+  assert.ok(registered instanceof Promise);
+  assert.equal(await registered, false);
+  desktop.GlobalShortcut.unregister("ctrl+alt+k");
+  desktop.GlobalShortcut.unregisterAll();
+  assert.equal(pressed, false);
+});
+
+test("the window API: there are no windows, and <Window> renders its content", () => {
+  const desktop = {};
+  const modules = { exports: new Map([["@intacht/flow/desktop", desktop]]) };
+  const titleBar = () => ({ height: 0, left: 0, right: 0 });
+  configureAPIs({}, modules, {}, () => true, { titleBar });
+  assert.equal(desktop.isAvailable, false);
+  assert.deepEqual(desktop.titleBar(), { height: 0, left: 0, right: 0 });
+  assert.deepEqual(desktop.windows(), []);
+  assert.equal(desktop.Window.get("main"), null);
+  assert.equal(desktop.Window.get("inspector"), null);
+  assert.equal(desktop.focusedWindow(), null);
+  assert.equal(desktop.windowState(), null);
+  assert.deepEqual(desktop.displays(), []);
+  assert.throws(() => desktop.currentWindow(), { code: "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" });
+  // `<Window>` is the app's one surface: its content while open.
+  assert.equal(desktop.Window({ id: "main", children: "inside" })(), "inside");
+  assert.equal(desktop.Window({ id: "main", open: true, children: "inside" })(), "inside");
+  assert.equal(desktop.Window({ id: "main", open: false, children: "inside" })(), null);
+  assert.equal(desktop.Window({ id: "main", defaultOpen: false, children: "inside" })(), null);
+  assert.throws(() => desktop.Window.open(() => null, { id: "inspector" }), { code: "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" });
+});

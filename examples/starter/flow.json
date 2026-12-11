@@ -1,0 +1,12 @@
+{
+  "name": "flow starter",
+  "id": "dev.flow.starter",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "../../packages/ui/theme.json",
+  "resolve": {
+    "alias": {
+      "@intacht/flow-ui": "../../packages/ui/src/index.ts"
+    }
+  }
+}

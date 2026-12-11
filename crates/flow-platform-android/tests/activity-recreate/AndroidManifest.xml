@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.flow.recreatechecks">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <application android:debuggable="true" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name="dev.flow.AppActivity" android:exported="false" />
+  </application>
+  <instrumentation android:name="dev.flow.ActivityRecreateRegression" android:targetPackage="dev.flow.recreatechecks" />
+</manifest>

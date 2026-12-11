@@ -1,0 +1,63 @@
+{
+  "numbers": {
+    "decimal": ",",
+    "group": " ",
+    "minGrouping": 1,
+    "indian": false,
+    "minus": "-",
+    "percent": " %",
+    "currencyBefore": false,
+    "currencySpace": " ",
+    "compactShort": [[3, " тыс."], [6, " млн"], [9, " млрд"], [12, " трлн"]],
+    "compactLong": []
+  },
+  "dates": {
+    "hour12": false,
+    "padHour24": true,
+    "am": "AM",
+    "pm": "PM",
+    "periodFirst": false,
+    "periodSpace": " ",
+    "hourSuffix": "",
+    "numeric": [["day", "."], ["month", "."], ["year", ""]],
+    "shortYear2digit": false,
+    "text": [["day", " "], ["month", " "], ["year", ""]],
+    "textLong": null,
+    "weekdayFirst": true,
+    "weekdaySep": ", ",
+    "dateTimeSep": ", ",
+    "names": {
+      "months": [
+        "января",
+        "февраля",
+        "марта",
+        "апреля",
+        "мая",
+        "июня",
+        "июля",
+        "августа",
+        "сентября",
+        "октября",
+        "ноября",
+        "декабря"
+      ],
+      "monthsShort": [
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июн.",
+        "июл.",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
+        "дек."
+      ],
+      "weekdays": ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"],
+      "weekdaysShort": ["вс", "пн", "вт", "ср", "чт", "пт", "сб"]
+    },
+    "cjk": false
+  }
+}

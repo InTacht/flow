@@ -1,0 +1,170 @@
+# DataTable
+
+`DataTable` (`@intacht/flow/base`, `crates/flow-base/src/data_table/`) is a table that scrolls both ways over any number of rows
+and columns: only the cells in view (and a reach around them) exist as views. It
+supports columns, selection of rows, columns or cells, sorting, resizing, moving, fixed columns, loading more,
+context menus, and keyboard navigation: the rows are data the app hands over (`data`,
+`dataStart`, `rowCount`), not a delegate the table calls; sorting is the app's (the table reports the next sort and
+draws the one the app sets). It supplies a table's layout, alignment, virtualization and interaction; the app
+supplies padding, colors, borders and state feedback through `classes` and `styles`.
+How each module works inside is in its `//!` docs.
+
+| File | What |
+|---|---|
+| `mod.rs` | The component: `DataTableProps`, `DataTableEvent`, `DataTableApi` (the ref's methods); the values: `DataTableAlign`, `DataTableSortDirection` (`PropEnum`s), `flow_base::data_table::ColumnFixed` (`None` / `Left` / `Right`), `DataTableColumn`, `DataTableColumnGroup`, `DataTableSort`, `DataTableSelection`, `DataTableRange`, `DataTableCell`, ... (`JsObject`s) |
+| `parts.rs` | The parts the app styles: one `parts!` list makes `DataTableClasses`, `DataTableStyles` and `DataTablePart` |
+| `data.rs` | `DataTableRows`: the rows from JS (arrays, or objects by the columns' keys) or from Rust a typed column at a time (`new`, `texts`, `numbers`, `bools`, as the core's `Rows::from_columns`), each field as a `Cell` |
+| `axis.rs` | `Axis`: one axis's real extent against the extent the scroll views get (see "Huge tables") |
+| `columns.rs` | `Columns`: the columns' order, widths and prefix sums, the fixed ones, finding the column at an x, resizing, moving |
+| `selection.rs` | `Selection`, `Selectable` (`rowSelectable`, `columnSelectable`, `cellSelectable`), and `Nav`: what a key moves the selection to |
+| `controller.rs` | `Dt` and `State`: props and the ref's work, revisions bindings subscribe to, presses, keys, resizing, moving, fitting, copying |
+| `view.rs` | The view, in layers (below) |
+
+## Layers
+
+The table is a body, a hit layer over it and a header (`view.rs`), from the bottom:
+
+- the *body* receives no pointer and draws the cells of the rows and columns in view, placed where the table last
+  scrolled to. Its regions are the row headers, the columns fixed at the start and at the end (which move with the
+  rows only) and the scrolling columns between them (which move both ways). Those fixed at the end stand right after
+  the scrolling columns while these fit, at the view's end once they overflow it (`Columns::end_left`, as CSS's
+  `sticky`). The cells a scroll needs come with the next commit, which moves the body with them;
+- the *hit layer* over it is a vertical scroll view of a horizontal one of an empty box of the content's size (no
+  shorter than the viewport, so the columns scroll from below the last row, and from the body of a table with no rows; over what the app put in the `empty` slot, which lies above the layer, a wheel
+  moves the columns from the slot's box). The
+  platforms scroll it as they scroll any scroll view (inertia, scroll bars, wheel, touch), and its box takes presses,
+  hovers and the context menu. It draws nothing but its scroll bars (the platform's indicator, or the built-in
+  `Scrollbar` of the app's theme, both the scroll view's own), which lie over the rows' backgrounds this way: with
+  the body above, a striped, hovered or selected row would cover the bar;
+- the *header* above them is interactive: group labels, titles, resize handles and the drop line of a column being moved.
+
+A press on a cell `renderCell` draws is passed on into it first (`Dt::press_with`): the cell's view, registered by
+row and column (`CustomCells`), gets `ElementRef::press_at` with the press, and the core presses the innermost view of
+the app's there that hears presses, with the commit's layout (`Core::press_target`). Only when none takes it does the
+press select and report `onRowPress`. That view gets `onPress`, not press states: the pointer stays on the hit layer.
+The pointer moving over the body is passed on the same way (`Dt::hover_at`): the cell under it gets
+`ElementRef::hover_at`, and the core hovers the app's views there with the last layout (`Core::pass_hovers`), so their
+`hover:` classes apply and they hear `onMouseEnter`, `onMouseMove` and `onMouseLeave`; the cell it left, or the hit
+layer's `onMouseLeave`, gets `hover_at(None)`. The hovered row's views in every region are projected hovered
+(`project_hovered`), so with `classes.row: "group"` the `group-hover:` classes of every cell in it apply. Headless tests
+press and hover a view that takes no pointer (the body's) where it is, through the hit layer, as a pointer would
+(`Screen::routed_press`, `Screen::hit_pointer`).
+
+The fixed-column separator sits above each row background and below its cells, so app-supplied cell borders
+remain visible at the fixed boundary.
+
+Rows come from `RowWindow::following` (`window.rs`): the rows and columns in view and a few past each edge. The rows'
+and the scrolling columns' origins move by whole device pixels (`region`, `on_pixel`, `view.rs`). The rows and the
+scrolling columns are *slots* (`Slots`, `view.rs`): views made once and reused for the items the window brings into
+reach, so no view is made or dropped while scrolling, however far, and the cost of a scroll is the cells that change.
+
+## Huge tables
+
+Platforms keep scroll offsets and content sizes in 32-bit floats, so ten million rows cannot be a scroll view's
+content. Past `MAX_EXTENT` the scroll view gets a bounded extent and the table maps its offset to the content's
+(`Axis`, `Anchor` in the table's code), so what is drawn is exact at any size, the scroll bar still spans the content
+and offsets the table scrolls to (`scrollToRow`, revealing the selection) land on the row. The columns work the same
+way on the horizontal axis. On touch devices drags move the content one to one. Web desktop wheels and keys also
+follow a local anchor, so a small input is independent of the table's size. Explicit web desktop drags span the
+full content from the point where they start; releasing the drag restores local following without moving the rows.
+At rest the invisible hit layer recenters to where its scrollbar represents the content, keeping one-to-one scroll
+room near the top and bottom edges so a reverse gesture does not accelerate into the end. On the desktops dragging
+the bar reaches the whole content.
+
+For a scaled vertical axis on web desktop, the visible bar belongs to a separate bounded scroll view whose offset
+is proportional to the logical content position. Recentering the hit layer therefore leaves the visible thumb
+unchanged. Dragging that bar maps back to the logical position; wheel input over its band still moves by the input's
+distance. The hit layer's own vertical indicator is hidden in this case.
+
+In a terminal a body row is one Cell, whatever `rowHeight` is (`terminal::row_height`): rows on another step
+would land on the Cell grid unevenly. So is a title row, whatever `headerHeight` is: the titles stand apart by their
+band and type, right over the first row (a face is its fill or its line, so a row for their rule would be blank). A
+title's sort is one glyph there (`▲`, `▼`, a faint `↕` unsorted, the sort parts' own), and its column's resize handle
+draws no line until the pointer is on it (`PointerOnly`), so columns stand apart by their spaces.
+
+## Columns' own classes, fitting, bounce
+
+A column's `cellClass` and `headerClass` come after the part's classes (`column_parts`, `view.rs`), and a
+`cellClasses` entry for that cell comes after those. Two presses of a
+resize handle that moved less than `MOVE_SLOP`, within `DOUBLE_PRESS` (400 ms), fit the column (`Dt::resize_end`).
+`bounces` sets the bounce of both scroll views.
+
+A resize handle supplies its hit band and a one-point indicator part. The app colors that part as its column
+separator; leaving the title's right border unset gives it one line. `headerContent` styles the layout row of the
+label and sort button (for example, their gap), and `headerCellDragging` supplies drag feedback. A demo's own styling
+supplies its 8-point cell padding, 8 points before a title and 4 after its sort button, with a 4-point gap before the button.
+Its columns set `fitPadding: 16` for this app-owned spacing; fits add this to the widest title or cell text.
+
+`Columns` keeps each column's *base* width (its spec's, or what a drag, a fit or the app set) apart from the width it
+shows: the base plus its share of the room the columns leave free (`grow`, `Columns::grow`), given in whole points so
+they fill the room exactly. `Dt::sync_room` gives it the room (the viewport less the row header and a terminal's bar)
+whenever that changes; a layout with no area (`display: none` around the table) changes neither, so a hidden table
+keeps its rows and shows them again as they were. A width set by a drag, `setColumnWidth` or `fitColumn` settles the column: it keeps that width
+and no longer grows. `autoFit` (`Dt::auto_fit`, run when the columns or the rows change) measures as `fitColumn` does
+and sets the base without settling or reporting, once per column; `Columns::updated` carries the bases, the settled
+and the fitted columns over by key, as it does the widths the user dragged.
+
+## Data
+
+The app holds as many rows as it likes: `rowCount` is the table's length and `data` holds the rows from `dataStart`.
+`onVisibleRowsChange` reports the rows in view, so the app serves the page around them; rows outside `data` show as
+empty until it arrives. The demo in the gallery (`DataTableDemo.tsx`) serves a million stocks of sixty columns in pages
+of 120 rows, formatting only the rows a new page brings.
+
+## Live data
+
+Rises and falls take their colors natively: a column's `positiveClass` / `negativeClass` apply to the cells whose
+number is above / below zero, or whose text starts with `+` / `-` (`Cell::sign`), with no call into JS per cell. The
+gallery's demo ticks cleanly for stress testing: every 33 ms a third of the rows of the page held move
+and only those are formatted again, so a tick over the million stocks costs what is on screen. The stocks it does not
+show keep the quote they opened with, computed from their id.
+
+## Performance
+
+Headless, debug build, the data-table demo (`flow test examples/play/App.tsx --trace`, 390 × 844): a scroll frame
+that crosses no row commits 4 mount items in ~1.2 ms; one that crosses a few rows (10 points of scroll bar, three rows
+of the scaled million) ~35–50 items in ~2 ms, with no views made (before the slots: ~2000 items in ~14 ms, every row
+of the window rebuilt; with a window jumping a viewport and a half ahead, ~340 items at each jump). On a Pixel 10 Pro
+(release, scripted swipes) the table holds ~870 views instead of ~2350, commits take 3 ms at the median and 7 ms at
+the 90th percentile, and no frame misses its deadline. A tick commits ~33 items in a median 1.7 ms (at most 2.7 ms); scrolling while it ticks, a frame with a
+tick ~44 items in ~3 ms. Before the origins moved in whole points, a scroll frame at a fraction sent ~470 items: every
+cell text's frame.
+
+In a GTK window (`flow test examples/play/App.tsx --target linux --fps`, release, 144 Hz): scrolling the million
+rows holds 144 of 144 frames, ~2.2 ms a frame on average, none over budget; wheeling the horizontal bar 110–118 frames
+a second, ~2 ms a frame, 1–2 % over budget; the ticks redraw at their rate (30 frames a second at 33 ms), ~2 ms a
+frame, and scrolling while they tick holds 143 of 144 frames, ~3 ms a frame.
+
+## Keyboard focus
+
+The table is one stop of Tab (a `tab_stop` focus handle): its hit layer's content box, whose
+`onFocus` / `onBlur` set the table's focus (`Dt::set_focus`), which binds its keys; its rows, titles and sort buttons
+are `focusable(false)`, and so are its columns' resize handles in a terminal, where a lone `ResizeHandle` is a stop
+(`PointerOnly`, provided around them: resizing stays pointer-driven). While it has the keyboard Tab moves the selection, and Escape gives it
+back; Enter / Return activates the selection's row (`onRowActivate`), bound like a list's (`for_focus`) and not while a
+text input edits or a control inside the table has the focus. In a terminal Tab and Shift+Tab are not bound and move
+the focus on, out of the table, the arrows moving between the columns (`docs/dev/tui.md` "Interaction"). A press,
+`focus()` and `blur()` set the same flag. Tab stops at pressables and `focusable(true)` views on macOS and the web
+(`ViewProps::focus_stop`).
+
+## API and behavior notes
+
+The API expresses table state and rendering cleanly as data: row/column configuration is passed through props
+(`columns`, `data`, `rowCount`, `renderCell`, `renderHeaderCell`, `groups`, `empty`, `loadingView`), callbacks through
+events (`onSortChange`, `onColumnMove`, `onLoadMore`, `onVisibleRowsChange`, `onVisibleColumnsChange`,
+`onContextMenu`, whose menu is the app's `Menu`), and imperative actions on the ref. Key design choices:
+
+- The sort cycle is unsorted, ascending, descending: the order users expect.
+- `onColumnResize` reports the column's key and width at every step of a drag.
+- `onLoadMore` fires once per number of rows and waits while `loading`.
+- One `onSelectionChange` with `{ selection }`, a `{ row?, column? }` or `null`, covers row, column, and cell selection
+  and clearing; the arrow keys skip columns that do not select.
+- No strings and no fixed look: the empty and loading slots are the app's, and every part (the sort button
+  among them) takes the app's classes for its appearance.
+- `onRowPress` and `onColumnPress` are where an app keeps its own selection of several rows, cells or columns.
+  With `selectOnModifierPress` false, a press with Shift or the secondary modifier leaves the table's selection,
+  on a row, a cell or a title. `cellClasses` paints one cell by its data row and column index, after the part's
+  classes and the column's `cellClass`, and the text stays the table's. A column's `headerClass` and `cellClass`
+  paint that column. `rowClasses`, data beside `data`, is the per-row look without a call into JS per row.
+- A fit measures the cells' texts natively; `fitPadding` adds what the app's drawing adds to them.
+

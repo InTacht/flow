@@ -1,0 +1,103 @@
+{
+  "name": "Flow Play",
+  "id": "dev.flow.play",
+  "version": "0.1.0",
+  "build": 1,
+  "schemes": [
+    "flow-play"
+  ],
+  "icon": "icon.png",
+  "appearance": "system",
+  "window": {
+    "title": "Flow Play",
+    "titleBar": {
+      "style": "hidden",
+      "height": 44
+    }
+  },
+  "theme": "../../packages/ui/theme.json",
+  "resolve": {
+    "alias": {
+      "@intacht/flow-ui": "../../packages/ui/src/index.ts",
+      "@intacht/flow-ui/avatar": "../../packages/ui/src/avatar.ts",
+      "@intacht/flow-ui/color-format": "../../packages/ui/src/color-format.ts",
+      "@intacht/flow-ui/command": "../../packages/ui/src/command.tsx",
+      "@intacht/flow-ui/css": "../../packages/ui/src/css.ts",
+      "@intacht/flow-ui/data-table": "../../packages/ui/src/data-table.ts",
+      "@intacht/flow-ui/demo": "../../packages/ui/src/demo.ts",
+      "@intacht/flow-ui/emoji": "../../packages/ui/src/emoji.tsx",
+      "@intacht/flow-ui/icons": "../../packages/ui/src/icons.tsx",
+      "@intacht/flow-ui/palette": "../../packages/ui/src/palette.ts",
+      "@intacht/flow-ui/photos": "../../packages/ui/src/photos.ts",
+      "@intacht/flow-ui/popup": "../../packages/ui/src/popup.tsx",
+      "@intacht/flow-ui/scrollbar-theme": "../../packages/ui/src/scrollbar-theme.ts",
+      "@intacht/flow-ui/segmented": "../../packages/ui/src/segmented.tsx",
+      "@intacht/flow-ui/slider": "../../packages/ui/src/slider.ts",
+      "@intacht/flow-ui/sound": "../../packages/ui/src/sound.ts",
+      "@intacht/flow-ui/theme": "../../packages/ui/src/theme.ts",
+      "@intacht/flow-ui/tree": "../../packages/ui/src/tree.tsx"
+    }
+  },
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "*"
+      ],
+      "sockets": [
+        "127.0.0.1:9876"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
+    },
+    "process": {
+      "exit": false,
+      "execute": [
+        "echo",
+        "cat",
+        "sh",
+        "bash",
+        "zsh",
+        "cmd.exe",
+        "claude",
+        "codex"
+      ],
+      "env": [
+        "FLOW_PLAY_DEMO",
+        "FLOW_PLAY_SECTION"
+      ]
+    },
+    "webview": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "statusBar": true,
+    "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "https",
+        "flow-play"
+      ]
+    },
+    "picker": true,
+    "share": true,
+    "notifications": true,
+    "audio": true,
+    "windows": {
+      "kinds": [
+        "normal",
+        "dialog",
+        "panel",
+        "popup"
+      ]
+    },
+    "application": true,
+    "homeDir": true
+  }
+}

@@ -1,0 +1,54 @@
+[package]
+name = "flow-windows-app"
+description = "Release app runner on Windows: the executable of packaged flow apps (no development features)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg", "net", "webview", "media"]
+# JS apps (the bundle in the package). Without it the runner runs a Rust
+# app only (`run_rust`) and links no QuickJS.
+js = ["flow-platform-windows/js", "flow-engine/js-core"]
+# Shaders, on naga and wgpu. Without them, the runner links neither.
+shader = ["flow-platform-windows/shader"]
+# The large parts of `@intacht/flow/base` and the standard JS modules
+# (`docs/dev/features.md`).
+editor = ["flow-platform-windows/editor"]
+rich-editor = ["flow-platform-windows/rich-editor"]
+plot = ["flow-platform-windows/plot"]
+term = ["flow-platform-windows/term"]
+highlight = ["flow-platform-windows/highlight"]
+math = ["flow-platform-windows/math"]
+emoji-picker = ["flow-platform-windows/emoji-picker"]
+zlib = ["flow-platform-windows/zlib"]
+crypto = ["flow-platform-windows/crypto"]
+
+# The native WebSocket client and app self-updates (`docs/dev/features.md`).
+websocket = ["flow-platform-windows/websocket"]
+updater = ["flow-platform-windows/updater"]
+# SVG images and (Linux, Windows) HTTP for `fetch` and remote images.
+svg = ["flow-platform-windows/svg"]
+net = ["flow-platform-windows/net"]
+# WebView2 web views.
+webview = ["flow-platform-windows/webview"]
+# Video and sound (Media Foundation, XAudio2).
+media = ["flow-platform-windows/media"]
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+flow-base.workspace = true
+flow-platform-windows.workspace = true
+# Over-the-air packages of the app's code (`flow_engine::updates`).
+flow-engine.workspace = true
+serde_json.workspace = true

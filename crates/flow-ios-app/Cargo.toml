@@ -1,0 +1,54 @@
+[package]
+name = "flow-ios-app"
+description = "Release app runner: the executable of packaged flow apps (no development features)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "flow-ios-app"
+path = "src/main.rs"
+
+[features]
+default = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg"]
+# JS apps (the bundle in the app). Without it the runner runs a Rust app
+# only (`run_rust`) and links no QuickJS.
+js = ["flow-platform-ios/js", "flow-engine/js-core"]
+# Shaders, on naga and wgpu. Without them, the runner links neither.
+shader = ["flow-platform-ios/shader"]
+# The large parts of `@intacht/flow/base` and the standard JS modules
+# (`docs/dev/features.md`).
+editor = ["flow-platform-ios/editor"]
+rich-editor = ["flow-platform-ios/rich-editor"]
+plot = ["flow-platform-ios/plot"]
+term = ["flow-platform-ios/term"]
+highlight = ["flow-platform-ios/highlight"]
+math = ["flow-platform-ios/math"]
+emoji-picker = ["flow-platform-ios/emoji-picker"]
+zlib = ["flow-platform-ios/zlib"]
+crypto = ["flow-platform-ios/crypto"]
+
+# The native WebSocket client and app self-updates (`docs/dev/features.md`).
+websocket = ["flow-platform-ios/websocket"]
+updater = ["flow-platform-ios/updater"]
+# SVG images and (Linux, Windows) HTTP for `fetch` and remote images.
+svg = ["flow-platform-ios/svg"]
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+flow-base.workspace = true
+flow-platform-ios.workspace = true
+# The app's logs in the unified log (`unified_log`).
+flow-platform-apple.workspace = true
+# Over-the-air packages of the app's code (`flow_engine::updates`).
+flow-engine.workspace = true

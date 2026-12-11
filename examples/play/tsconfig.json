@@ -1,0 +1,31 @@
+{
+  "extends": "./.flow/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@intacht/flow": [
+        "./.flow/types/flow/index.d.ts"
+      ],
+      "@intacht/flow/*": [
+        "./.flow/types/flow/*.d.ts"
+      ],
+      "@intacht/flow-ui": [
+        "../../packages/ui/src/index.ts"
+      ],
+      "@intacht/flow-ui/*": [
+        "../../packages/ui/src/*"
+      ],
+      "*": [
+        "./.flow/types/*.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../../packages/ui/src/**/*.ts",
+    "../../packages/ui/src/**/*.tsx"
+  ],
+  "exclude": [
+    "scripts"
+  ]
+}

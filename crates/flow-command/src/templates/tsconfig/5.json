@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "ESNext.Disposable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve",
+    "jsxImportSource": "@intacht/flow",
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": {
+      "@intacht/flow": ["./.flow/types/flow/index.d.ts"],
+      "@intacht/flow/*": ["./.flow/types/flow/*.d.ts"],
+      "*": ["./.flow/types/*.d.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".flow/types/flow/globals.d.ts", ".flow/types/flow/assets.d.ts"]
+}

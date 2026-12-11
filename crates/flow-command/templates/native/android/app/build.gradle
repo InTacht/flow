@@ -1,0 +1,72 @@
+// The Android host of a FLOW app. `flow native build android` fills
+// `libs/` (the engine: flow.aar, flow-dev.aar) and `src/main/assets/`
+// (the app's bundle and trusted roots), and passes the version from
+// flow.json. Add native SDKs (payments, analytics) under `dependencies`.
+plugins {
+    id "com.android.application"
+}
+
+def prop = { String name, String fallback ->
+    project.hasProperty(name) ? project.property(name).toString() : fallback
+}
+
+android {
+    namespace "__FLOW_ID__"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "__FLOW_ID__"
+        // The engine's floor: Android 8.0.
+        minSdk 26
+        targetSdk 35
+        versionCode prop("flow.versionCode", "__FLOW_BUILD__").toInteger()
+        versionName prop("flow.versionName", "__FLOW_VERSION__")
+        // Debug builds load from `flow dev` when this is set
+        // (`flow native build android --dev`); empty: the bundled app.
+        manifestPlaceholders = [flowDevServer: prop("flow.devServer", "")]
+    }
+
+    signingConfigs {
+        release {
+            // Set these in ~/.gradle/gradle.properties or with -P, never in git.
+            if (project.hasProperty("flow.storeFile")) {
+                storeFile file(project.property("flow.storeFile"))
+                storePassword prop("flow.storePassword", "")
+                keyAlias prop("flow.keyAlias", "")
+                keyPassword prop("flow.keyPassword", "")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // A debug build without the dev engine never sets a dev server.
+        }
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            if (project.hasProperty("flow.storeFile")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            // libflow.so loads straight from the APK.
+            useLegacyPackaging false
+        }
+    }
+}
+
+dependencies {
+    // The engine. Debug builds take the one with development support (the
+    // `flow dev` connection); release builds the plain one.
+    debugImplementation files("libs/flow-dev.aar")
+    releaseImplementation files("libs/flow.aar")
+}

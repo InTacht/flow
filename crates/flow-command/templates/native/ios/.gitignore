@@ -1,0 +1,7 @@
+build/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+# Written by `flow native build ios`: the engine and the app's bundle.
+Frameworks/
+flow/
+flow-roots.txt

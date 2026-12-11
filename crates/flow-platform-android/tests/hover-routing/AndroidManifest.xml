@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.flow.hoverchecks">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <application android:debuggable="true" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name="dev.flow.HoverRoutingRegression$HostActivity" android:exported="true" />
+  </application>
+  <instrumentation android:name="dev.flow.HoverRoutingRegression" android:targetPackage="dev.flow.hoverchecks" />
+</manifest>

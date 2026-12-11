@@ -1,0 +1,76 @@
+[package]
+name = "flow-testing"
+description = "Headless tests of flow apps: the driver that runs an app on an engine without a window and takes a user's steps on it, and the runner of flow test."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The headless driver alone: no QuickJS, so a Rust app's tests run its root
+# with none.
+default = ["live"]
+# The headless driver's network: `fetch` on ureq (`UreqNetwork`).
+live = ["dep:ureq"]
+# A real host's test agent (`agent`): `flow test --target` steps on the app it
+# shows, through the platform's input. No QuickJS and no network: the dev
+# hosts link it.
+agent = ["dep:flow-dev", "dep:serde", "dep:serde_json", "dep:base64"]
+# `flow test`'s side: the `@intacht/flow/test` module, test files on an engine of their
+# own (`run_file`) and apps' headless runners (`runner`): QuickJS, which also
+# runs the web page's host module (`page_host`).
+js = ["live", "flow-engine/js", "dep:flow-dev", "dep:base64", "dep:dunce", "dep:rquickjs", "dep:serde", "dep:serde_json", "dep:tokio"]
+# Building entries in this process (`compile_tsx`, `tsx`, `compiler`): flow's
+# bundler. Off in apps' headless runners, which `flow` builds the entries for.
+bundle = ["js", "dep:flow-bundler", "dep:flow-js"]
+
+[dependencies]
+flow-bundler = { workspace = true, features = ["bundle"], optional = true }
+# Tests compile shaders.
+flow-kernel = { workspace = true, features = ["shader"] }
+flow-engine.workspace = true
+flow-js = { workspace = true, optional = true, features = ["zlib", "crypto"] }
+flow-dev = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+crossbeam-channel.workspace = true
+dunce = { workspace = true, optional = true }
+log.workspace = true
+regex.workspace = true
+# The web page's host module of headless runs (`page_host`).
+rquickjs = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+# The requests routes' JS functions answer, waiting for the test file's VM.
+tokio = { workspace = true, features = ["sync"], optional = true }
+ureq = { workspace = true, optional = true }
+url.workspace = true
+
+# The dev client the agent's `Tester` answers through (not the web's page,
+# which talks to the dev server in JS).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+flow-dev = { workspace = true, optional = true, features = ["client"] }
+# The headless driver's engines run what a native host does: WebSockets,
+# updates, SVG images, remote images and `fetch`. Native only: the web's
+# development runtime links the agent, and these features would pull
+# ureq and rustls (ring, getrandom 0.2) into WebAssembly.
+flow-kernel = { workspace = true, features = ["websocket", "updater", "svg", "loader"] }
+flow-engine = { workspace = true, features = ["net"] }
+
+[dev-dependencies]
+# `every_export_is_documented` reads the specs' text (flow-kernel `declarations`).
+flow-kernel = { workspace = true, features = ["declarations"] }
+# The fetch tests drive a VM's network by hand (`headless/net_fetch_tests.rs`).
+flow-js = { workspace = true, features = ["zlib", "crypto"] }
+flow-base = { workspace = true, features = ["editor", "highlight", "plot", "rich-editor", "term"] }
+
+[[test]]
+name = "testing"
+# It builds a test file's app in this process.
+required-features = ["bundle"]

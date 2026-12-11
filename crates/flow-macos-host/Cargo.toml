@@ -1,0 +1,23 @@
+[package]
+name = "flow-macos-host"
+description = "Development host app (AppKit) that runs a flow bundle on macOS."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+flow-base.workspace = true
+flow-platform-macos = { workspace = true, features = ["dev"] }
+flow-dev.workspace = true
+flow-engine = { workspace = true, features = ["js"] }

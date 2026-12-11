@@ -1,0 +1,8 @@
+.gradle/
+build/
+app/build/
+local.properties
+# Written by `flow native build`: the engine libraries and the app's bundle.
+app/libs/
+app/src/main/assets/flow/
+app/src/main/assets/flow-roots.txt

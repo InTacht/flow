@@ -1,0 +1,51 @@
+[package]
+name = "flow-macos-app"
+description = "Release app runner on macOS: the executable of packaged flow apps (no development features)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg"]
+# JS apps (the bundle in the app's resources). Without it the runner runs a
+# Rust app only (`run_rust`) and links no QuickJS.
+js = ["flow-platform-macos/js", "flow-engine/js-core"]
+# Shaders, on naga and wgpu. Without them, the runner links neither.
+shader = ["flow-platform-macos/shader"]
+# The large parts of `@intacht/flow/base` and the standard JS modules
+# (`docs/dev/features.md`).
+editor = ["flow-platform-macos/editor"]
+rich-editor = ["flow-platform-macos/rich-editor"]
+plot = ["flow-platform-macos/plot"]
+term = ["flow-platform-macos/term"]
+highlight = ["flow-platform-macos/highlight"]
+math = ["flow-platform-macos/math"]
+emoji-picker = ["flow-platform-macos/emoji-picker"]
+zlib = ["flow-platform-macos/zlib"]
+crypto = ["flow-platform-macos/crypto"]
+
+# The native WebSocket client and app self-updates (`docs/dev/features.md`).
+websocket = ["flow-platform-macos/websocket"]
+updater = ["flow-platform-macos/updater"]
+# SVG images and (Linux, Windows) HTTP for `fetch` and remote images.
+svg = ["flow-platform-macos/svg"]
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+flow-base.workspace = true
+flow-platform-macos.workspace = true
+# The app's logs in the unified log (`unified_log`).
+flow-platform-apple.workspace = true
+# Over-the-air packages of the app's code (`flow_engine::updates`).
+flow-engine.workspace = true
+serde_json.workspace = true

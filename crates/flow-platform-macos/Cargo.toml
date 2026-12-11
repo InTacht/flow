@@ -1,0 +1,109 @@
+[package]
+name = "flow-platform-macos"
+description = "macOS backend (AppKit): native view mounting, CoreText text engine, input, standalone app."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+# AppKit needs the process main thread; opt in with --ignored in a desktop session.
+[[test]]
+name = "native"
+path = "tests/native/main.rs"
+harness = false
+
+[features]
+default = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "svg"]
+# JS apps (bundles, signed packages); without it, the library only runs a
+# Rust app and links no QuickJS.
+js = ["flow-engine/js-core"]
+# Development support: dev server client, log forwarding, error overlay.
+dev = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "websocket", "updater", "dep:flow-dev", "dep:flow-testing", "svg"]
+# Shaders (`Shader`, `ShaderEffect`, `ShaderTransition`, the shader transitions
+# of pages and dialogs), on naga and wgpu. Without it they draw nothing.
+shader = ["flow-engine/shader"]
+# The large parts of `@intacht/flow/base`: see `docs/dev/features.md`. An app that imports
+# one its runtime was built without fails at the import, naming it.
+# `Editor` and `DiffView`, with ropey and imara-diff.
+editor = ["flow-base/editor"]
+# `RichEditor`, its schema, session and plugin classes.
+rich-editor = ["flow-base/rich-editor"]
+# The charts: `@intacht/flow/base/plot`.
+plot = ["flow-base/plot"]
+# `Terminal` and its emulator: `vte`.
+term = ["flow-base/term"]
+# Highlighted code in `TextView` and the `Editor` (syntect). Without it, plain.
+highlight = ["flow-base/highlight"]
+# `TextView`'s formulas typeset natively (RaTeX and the KaTeX fonts). Without
+# it a formula shows as its TeX, or as the app's `renderMath`.
+math = ["flow-base/math"]
+# `EmojiPicker`, with Unicode's emoji and their English names (about 440 kB).
+emoji-picker = ["flow-base/emoji-picker"]
+# The standard JS module `zlib`: deflate, gzip, brotli and zstd.
+zlib = ["js", "flow-engine/zlib"]
+# The standard JS module `crypto` and the globals of Web Crypto.
+crypto = ["js", "flow-engine/crypto"]
+
+# The native WebSocket client (tokio-tungstenite, rustls). Without it
+# `connect` of `websocket` rejects with ERR_FEATURE_UNAVAILABLE_ON_PLATFORM.
+websocket = ["flow-kernel/websocket"]
+# App self-updates (`@intacht/flow/updater`). Without it a check finds no update.
+updater = ["flow-kernel/updater"]
+
+# SVG images (resvg). Without it an SVG is recognized and shows nothing,
+# its load failing with a message naming the feature.
+svg = ["flow-kernel/svg"]
+
+[dependencies]
+log.workspace = true
+
+# Empty off macOS (like the other platform crates off their targets).
+[target.'cfg(target_os = "macos")'.dependencies]
+flow-kernel.workspace = true
+flow-engine.workspace = true
+flow-platform-apple.workspace = true
+flow-base.workspace = true
+block2.workspace = true
+crossbeam-channel.workspace = true
+dispatch2.workspace = true
+objc2.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSDockTile", "NSGestureRecognizer", "NSPanel", "NSSpellChecker"] }
+objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-core-text.workspace = true
+objc2-foundation.workspace = true
+objc2-image-io.workspace = true
+objc2-io-kit.workspace = true
+# Shader frames on IOSurfaces (`shader::display_frame`).
+objc2-io-surface.workspace = true
+objc2-quartz-core.workspace = true
+rustc-hash.workspace = true
+serde_json.workspace = true
+# The direction of a paragraph from its content (`text::natural_rtl`).
+unicode-bidi.workspace = true
+libc.workspace = true
+flow-dev = { workspace = true, features = ["client"], optional = true }
+flow-testing = { workspace = true, features = ["agent"], optional = true }
+
+[dev-dependencies]
+# Exercise standalone engine replacement through a real development session.
+flow-dev = { workspace = true, features = ["server"] }
+
+[[test]]
+name = "accessibility"
+harness = false
+
+[[test]]
+name = "background"
+harness = false
+
+[[test]]
+name = "draw_on_show"
+harness = false

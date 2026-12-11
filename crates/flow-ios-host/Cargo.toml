@@ -1,0 +1,21 @@
+[package]
+name = "flow-ios-host"
+description = "Prebuilt development host app (Mac Catalyst / iOS) that runs a flow bundle."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flow-base.workspace = true
+flow-platform-ios = { workspace = true, features = ["dev"] }
+flow-dev.workspace = true
+flow-engine = { workspace = true, features = ["js"] }
+log.workspace = true

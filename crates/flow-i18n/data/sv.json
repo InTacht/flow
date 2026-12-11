@@ -1,0 +1,63 @@
+{
+  "numbers": {
+    "decimal": ",",
+    "group": " ",
+    "minGrouping": 1,
+    "indian": false,
+    "minus": "−",
+    "percent": " %",
+    "currencyBefore": false,
+    "currencySpace": " ",
+    "compactShort": [[3, " tn"], [6, " mn"], [9, " md"], [12, " bn"]],
+    "compactLong": []
+  },
+  "dates": {
+    "hour12": false,
+    "padHour24": true,
+    "am": "AM",
+    "pm": "PM",
+    "periodFirst": false,
+    "periodSpace": " ",
+    "hourSuffix": "",
+    "numeric": [["year", "-"], ["month", "-"], ["day", ""]],
+    "shortYear2digit": false,
+    "text": [["day", " "], ["month", " "], ["year", ""]],
+    "textLong": null,
+    "weekdayFirst": true,
+    "weekdaySep": ", ",
+    "dateTimeSep": " ",
+    "names": {
+      "months": [
+        "januari",
+        "februari",
+        "mars",
+        "april",
+        "maj",
+        "juni",
+        "juli",
+        "augusti",
+        "september",
+        "oktober",
+        "november",
+        "december"
+      ],
+      "monthsShort": [
+        "jan.",
+        "feb.",
+        "mars",
+        "apr.",
+        "maj",
+        "juni",
+        "juli",
+        "aug.",
+        "sep.",
+        "okt.",
+        "nov.",
+        "dec."
+      ],
+      "weekdays": ["söndag", "måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag"],
+      "weekdaysShort": ["sön", "mån", "tis", "ons", "tors", "fre", "lör"]
+    },
+    "cjk": false
+  }
+}

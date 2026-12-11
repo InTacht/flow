@@ -1,0 +1,27 @@
+target/
+/examples/*/target
+out/
+.flow/
+.DS_Store
+/dist/
+/target-*
+/.tools/
+*.fpkg
+/xqua.lock
+.agents/
+.claude/
+.cursor/
+CLAUDE.md
+crates/gpui/target/
+# Machine-local tool adapters (Gortex, MCP, local settings)
+.gortex/
+.gemini/
+.vscode/mcp.json
+.rules
+GEMINI.md
+
+# cargo xtask web output
+/website/public/play/
+
+# Editor and tool folders
+/.vscode/

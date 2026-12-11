@@ -1,0 +1,56 @@
+[package]
+name = "flow-linux-app"
+description = "Release app runner on Linux: the executable of packaged flow apps (no development features)."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+license.workspace = true
+homepage.workspace = true
+readme.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["js", "shader", "editor", "emoji-picker", "highlight", "math", "plot", "rich-editor", "term", "zlib", "crypto", "webview", "websocket", "updater", "svg", "net", "sound"]
+# JS apps (the bundle in the package). Without it the runner runs a Rust
+# app only (`run_rust`) and links no QuickJS.
+js = ["flow-platform-linux/js", "flow-engine/js-core"]
+# Shaders, on naga and wgpu. Without them, the runner links neither.
+shader = ["flow-platform-linux/shader"]
+# The large parts of `@intacht/flow/base` and the standard JS modules
+# (`docs/dev/features.md`).
+editor = ["flow-platform-linux/editor"]
+rich-editor = ["flow-platform-linux/rich-editor"]
+plot = ["flow-platform-linux/plot"]
+term = ["flow-platform-linux/term"]
+highlight = ["flow-platform-linux/highlight"]
+math = ["flow-platform-linux/math"]
+emoji-picker = ["flow-platform-linux/emoji-picker"]
+zlib = ["flow-platform-linux/zlib"]
+crypto = ["flow-platform-linux/crypto"]
+# Web views (WebKitGTK 6.0): `libwebkitgtk-6.0-dev` to build, and packaged
+# apps then need `libwebkitgtk-6.0-4` to start; off, a web view shows a
+# placeholder and the runner needs only GTK 4.
+webview = ["flow-platform-linux/webview"]
+
+# The native WebSocket client and app self-updates (`docs/dev/features.md`).
+websocket = ["flow-platform-linux/websocket"]
+updater = ["flow-platform-linux/updater"]
+# SVG images and (Linux, Windows) HTTP for `fetch` and remote images.
+svg = ["flow-platform-linux/svg"]
+net = ["flow-platform-linux/net"]
+# Sounds, with GStreamer loaded at run time (nothing of it to build).
+sound = ["flow-platform-linux/sound"]
+
+[dependencies]
+log.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+flow-base.workspace = true
+flow-platform-linux.workspace = true
+# Over-the-air packages of the app's code (`flow_engine::updates`).
+flow-engine.workspace = true
+serde_json.workspace = true

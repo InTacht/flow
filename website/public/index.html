@@ -1,0 +1,1190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow · One app, eight native UIs</title>
+<meta name="description" content="flow is a Rust and TypeScript app framework. One TSX codebase for iOS, Android, macOS, Windows, Linux, the web, GPUI and the terminal, with each surface drawn by its own controls.">
+<meta name="theme-color" content="#09090B">
+<meta property="og:title" content="flow · One app, eight native UIs">
+<meta property="og:description" content="One TSX codebase, eight native surfaces. The engine is Rust; the look is yours.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2309090B'/%3E%3Cpath d='M8 8h7v7H8zm9 0h7v7h-7zM8 17h7v7H8z' fill='%232580FF'/%3E%3Cpath d='M17 17h7v7h-7z' fill='%2358DDEB'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..600&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top" aria-label="Flow home">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none">
+        <rect x="1.5" y="1.5" width="8" height="8" fill="currentColor"></rect>
+        <rect x="12.5" y="1.5" width="8" height="8" stroke="currentColor" stroke-width="1.2"></rect>
+        <rect x="1.5" y="12.5" width="8" height="8" stroke="currentColor" stroke-width="1.2"></rect>
+        <rect x="12.5" y="12.5" width="8" height="8" stroke="#58DDEB" stroke-width="1.2"></rect>
+      </svg>
+      flow <span>framework</span>
+    </a>
+    <nav class="links" id="navlinks" aria-label="Primary">
+      <a href="#runtime" data-spy="runtime">Runtime</a>
+      <a href="#platforms" data-spy="platforms">Platforms</a>
+      <a href="#releases" data-spy="releases">Releases</a>
+      <span class="soon">Docs<em>soon</em></span>
+      <span class="soon">Gallery<em>soon</em></span>
+    </nav>
+    <div class="nav-right">
+      <span class="ver">engine <b>v0.1.0</b></span>
+      <a class="btn btn-solid" href="#install">Install
+        <svg aria-hidden="true" width="8" height="11" viewBox="0 0 9 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 1l5 5-5 5"/></svg>
+      </a>
+      <button class="menu-btn" id="menuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="navlinks">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 6h14M2 12h14"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="frame">
+<main id="main">
+
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <div class="eyebrow" data-r>
+        <span class="dot" aria-hidden="true"></span>
+        <span class="mono">Flow · Rust + TypeScript · engine 0.1.0</span>
+      </div>
+      <h1 data-split aria-label="One app. Eight native UIs.">
+        <span class="line">One app.</span>
+        <span class="line"><span class="acc">Eight</span></span>
+        <span class="line">native UIs.</span>
+      </h1>
+      <p class="lead" data-r style="--d:220ms">One TSX codebase for iOS, Android, macOS, Windows, Linux, the web, GPUI and the terminal. The engine is Rust, and every surface draws with the controls that belong to it.</p>
+      <div class="btns" data-r style="--d:320ms">
+        <a class="btn btn-solid" href="#install">Get started
+          <svg aria-hidden="true" width="8" height="11" viewBox="0 0 9 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 1l5 5-5 5"/></svg>
+        </a>
+        <a class="btn btn-line" href="#runtime">See the runtime</a>
+        <span class="chip soon">Gallery · soon</span>
+      </div>
+      <div class="meta" data-r style="--d:420ms">
+        <span>one codebase</span>
+        <span>no Node.js toolchain</span>
+        <span>Apache-2.0</span>
+        <span>engine v0.1.0</span>
+      </div>
+    </div>
+
+    <div class="ring" role="img" aria-label="One app at the center of eight targets: macOS, iOS, Android, the web, the terminal, GPUI, Windows and Linux.">
+      <svg class="ring-svg" viewBox="0 0 560 560" aria-hidden="true" fill="none">
+        <circle cx="280" cy="280" r="224" stroke="rgba(237,237,234,.22)" stroke-dasharray="1 7" class="orbit"></circle>
+        <circle cx="280" cy="280" r="166" stroke="rgba(37,128,255,.34)" stroke-dasharray="1 11" class="orbit rev"></circle>
+        <g stroke="rgba(237,237,234,.14)">
+          <line class="spoke" x1="280" y1="122" x2="280" y2="58"/>
+          <line class="spoke" x1="391" y1="169" x2="431" y2="125"/>
+          <line class="spoke" x1="438" y1="280" x2="502" y2="280"/>
+          <line class="spoke" x1="391" y1="391" x2="431" y2="435"/>
+          <line class="spoke" x1="280" y1="438" x2="280" y2="502"/>
+          <line class="spoke" x1="169" y1="391" x2="129" y2="435"/>
+          <line class="spoke" x1="122" y1="280" x2="58" y2="280"/>
+          <line class="spoke" x1="169" y1="169" x2="129" y2="125"/>
+        </g>
+        <circle cx="280" cy="280" r="108" stroke="rgba(37,128,255,.5)" stroke-width="1"/>
+        <circle cx="280" cy="56" r="3" fill="#58DDEB"></circle>
+        <circle cx="504" cy="280" r="3" fill="#2580FF"></circle>
+        <circle cx="280" cy="504" r="3" fill="#2580FF"></circle>
+        <circle cx="56" cy="280" r="3" fill="#84B8FF"></circle>
+      </svg>
+      <div class="ring-core">
+        <span class="mono">one app</span>
+        <strong>TSX + Rust</strong>
+        <small>one engine<br>per surface</small>
+      </div>
+      <span class="pnode" style="--x:50%;--y:10%"><b>01</b>macOS</span>
+      <span class="pnode" style="--x:78%;--y:22%"><b>02</b>iOS</span>
+      <span class="pnode" style="--x:90%;--y:50%"><b>03</b>Android</span>
+      <span class="pnode" style="--x:78%;--y:78%"><b>04</b>Web</span>
+      <span class="pnode" style="--x:50%;--y:90%"><b>05</b>TUI</span>
+      <span class="pnode" style="--x:22%;--y:78%"><b>06</b>GPUI</span>
+      <span class="pnode" style="--x:10%;--y:50%"><b>07</b>Windows</span>
+      <span class="pnode" style="--x:22%;--y:22%"><b>08</b>Linux</span>
+      <span class="ring-note">eight targets · one engine</span>
+    </div>
+  </div>
+
+  <div class="stats" data-r style="--d:500ms">
+    <div class="stat">
+      <span class="mono">Surfaces</span>
+      <div class="v acc">8</div>
+      <span class="mono">One codebase, a native renderer on each.</span>
+    </div>
+    <div class="stat">
+      <span class="mono">Node.js</span>
+      <div class="v word">Not needed</div>
+      <span class="mono">The CLI is one Rust-built binary. Type checks run without Node.</span>
+    </div>
+    <div class="stat">
+      <span class="mono">Toolchain</span>
+      <div class="v word">One CLI</div>
+      <span class="mono">Build, check, test, package and publish.</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 01 RUNTIME ============ -->
+<section class="sec" id="runtime" data-nav="runtime">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>01</i>Runtime</span>
+      <h2 data-split>A client in TSX, right beside Rust.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">Your screens run on QuickJS. The reactive graph, layout and text run in Rust. Native renderers take it from the mount batch, so the last step is the platform's own views.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">QuickJS or Rust</span>
+        <span class="chip">one engine per surface</span>
+        <span class="chip c">native views, not a web view</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="ledger" data-r>
+      <div class="lrow">
+        <span class="n">01</span>
+        <h3>Your app<span>TSX components, signals, Tailwind classes</span></h3>
+        <p>Components run once. Signals drive bindings. An app written entirely in Rust ships with no JavaScript VM.</p>
+        <span class="where">app code</span>
+      </div>
+      <div class="lrow">
+        <span class="n">02</span>
+        <h3>@intacht/flow/base<span>behavior and accessible structure</span></h3>
+        <p>Navigation, safe areas, dialogs, the keyboard and the status bar. Common controls bring behavior and accessible structure; your app draws their look.</p>
+        <span class="where">framework</span>
+      </div>
+      <div class="lrow">
+        <span class="n">03</span>
+        <h3>Engine core<span>reactive graph, flexbox and grid, text</span></h3>
+        <p>Rust. Each surface gets one engine. Text is measured and laid out on the engine's side, with the platform's fonts.</p>
+        <span class="where">Rust</span>
+      </div>
+      <div class="lrow">
+        <span class="n">04</span>
+        <h3>Renderer<span>native views, HTML, GPUI or terminal cells</span></h3>
+        <p>UIKit and CoreText, Android views, AppKit, Win32 and Direct2D, GTK 4 and Pango, HTML on the web, ratatui cells in a terminal.</p>
+        <span class="where">per target</span>
+      </div>
+    </div>
+    <div class="duo">
+      <article data-r>
+        <span class="figtag"><i>what</i> runs where</span>
+        <h3>One engine, started by the host.</h3>
+        <dl>
+          <div><dt>App code</dt><dd>TSX on QuickJS, or Rust with no JS runtime.</dd></div>
+          <div><dt>State</dt><dd>Signals, memos, effects and context in one Rust graph.</dd></div>
+          <div><dt>Layout</dt><dd>Flexbox and grid, in points, on the engine's side.</dd></div>
+          <div><dt>Output</dt><dd>Mount batches applied to the platform's views.</dd></div>
+        </dl>
+      </article>
+      <article data-r style="--d:120ms">
+        <span class="figtag"><i>not</i> a web view</span>
+        <h3>Native by default.</h3>
+        <p>A menu is a sheet on a phone and a popup on the desktop. Text, input and accessibility come from the system. The web target is HTML; the terminal target is a grid of cells in the terminal's own colors.</p>
+        <div class="chips">
+          <span class="chip c">system text and input</span>
+          <span class="chip">embed in an existing app</span>
+          <span class="chip a">package standalone</span>
+        </div>
+      </article>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>A platform starts one engine per surface</span><span>Layout is final before a view is placed</span></div>
+</section>
+
+<!-- ============ 02 TSX ============ -->
+<section class="sec" id="tsx" data-nav="tsx">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>02</i>The client</span>
+      <h2 data-split>TSX, without a Node.js toolchain.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">The TSX template is three files: App.tsx, flow.json and tsconfig.json. The CLI is a single Rust-built binary, and flow check runs TypeScript's native compiler, so type checking needs no Node install.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">signals</span>
+        <span class="chip">Tailwind classes</span>
+        <span class="chip c">hot updates keep state</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="split">
+      <div class="copy" data-r>
+        <span class="figtag"><i>src</i> a screen runs once</span>
+        <h3>A function, not a render loop.</h3>
+        <p>A component body runs once. What changes is bound to a signal, and a change runs those bindings again. No element tree is rebuilt and compared with the last one.</p>
+        <div class="facts">
+          <div><b>01</b><span><strong>@intacht/flow</strong> supplies mount, signal and the primitives.</span></div>
+          <div><b>02</b><span><strong>@intacht/flow-ui</strong> is the themed kit; <strong>@intacht/flow/base</strong> is the unstyled behavior.</span></div>
+          <div><b>03</b><span>Type declarations are generated into <strong>.flow/types</strong> for the editor and for agents.</span></div>
+          <div><b>04</b><span><strong>flow check</strong> type checks the app with the native tsc. No Node.</span></div>
+        </div>
+      </div>
+      <div class="window" data-r style="--d:140ms">
+        <div class="win-top">
+          <div class="tabs" role="tablist" aria-label="Starter files">
+            <button role="tab" id="tab-app" aria-selected="true" aria-controls="panel-app">App.tsx</button>
+            <button role="tab" id="tab-test" aria-selected="false" aria-controls="panel-test" tabindex="-1">App.test.tsx</button>
+            <button role="tab" id="tab-conf" aria-selected="false" aria-controls="panel-conf" tabindex="-1">flow.json</button>
+          </div>
+          <button class="copybtn" id="codeCopy" data-copy-active>Copy file</button>
+        </div>
+        <div class="tabpanel on" id="panel-app" role="tabpanel" aria-labelledby="tab-app">
+<pre class="code"><code>import { mount, signal, Text } from "@intacht/flow";
+import { Button, Card, Field, Screen, Stack } from "@intacht/flow-ui";
+
+function App() {
+  const name = signal("");
+  const saved = signal("");
+  return (
+    &lt;Screen&gt;
+      &lt;Text class="text-3xl font-semibold text-foreground"&gt;flow&lt;/Text&gt;
+      &lt;Card title="Profile"&gt;
+        &lt;Stack&gt;
+          &lt;Field
+            label="Name"
+            testID="name"
+            value={name()}
+            onChange={(text) =&gt; name.set(text)}
+            placeholder="Ada"
+          /&gt;
+          &lt;Button label="Save" onPress={() =&gt; saved.set(name())} /&gt;
+        &lt;/Stack&gt;
+      &lt;/Card&gt;
+      &lt;Text class="text-base text-foreground"&gt;
+        {saved() === "" ? "Nothing saved" : `Saved ${saved()}`}
+      &lt;/Text&gt;
+    &lt;/Screen&gt;
+  );
+}
+
+mount(App);</code></pre>
+        </div>
+        <div class="tabpanel" id="panel-test" role="tabpanel" aria-labelledby="tab-test">
+<pre class="code"><code>import { expect, open, test } from "@intacht/flow/test";
+
+test("saves the name", async () =&gt; {
+  const app = await open("./App.tsx");
+  expect(app.texts()).toContain("Nothing saved");
+  await app.type("id:name", "Ada");
+  await app.press("Save");
+  expect(app.texts()).toContain("Saved Ada");
+});</code></pre>
+        </div>
+        <div class="tabpanel" id="panel-conf" role="tabpanel" aria-labelledby="tab-conf">
+<pre class="code"><code>{
+  "name": "flow starter",
+  "id": "dev.flow.starter",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "../../packages/ui/theme.json",
+  "resolve": {
+    "alias": {
+      "@intacht/flow-ui": "../../packages/ui/src/index.ts"
+    }
+  }
+}</code></pre>
+        </div>
+        <div class="code-note"><span>examples/starter · the reference app</span><span>flow run examples/starter</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>flow init my-app · TSX by default</span><span>--template mixed adds Rust · --template rust removes the JS runtime</span></div>
+</section>
+
+<!-- ============ 03 PLATFORMS ============ -->
+<section class="sec" id="platforms" data-nav="platforms">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>03</i>Platforms</span>
+      <h2 data-split>Eight targets, each with its own controls.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">The same screen, drawn by the platform: UIKit, Android views, AppKit, Win32, GTK 4, GPUI, ratatui cells, or HTML. Embed the engine in an existing app, or package a standalone one.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip c">native renderers</span>
+        <span class="chip">same layout tree</span>
+        <span class="chip a">web via WASM</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body" style="padding-left:0;padding-right:0">
+    <div class="pgrid">
+      <article class="pcard" data-r>
+        <div class="top">
+          <span class="no">01 / mobile</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="8" y="2.5" width="12" height="23" rx="3"></rect><path d="M12 6.5h4"></path><circle cx="14" cy="21.5" r="1"></circle></svg>
+        </div>
+        <h3>iOS</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>UIKit, CoreText</dd></div>
+          <div><dt>embed</dt><dd>FlowAppView, Swift, XCFramework</dd></div>
+          <div><dt>needs</dt><dd>iOS 15+</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:70ms">
+        <div class="top">
+          <span class="no">02 / mobile</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="5" y="7" width="18" height="14" rx="2"></rect><path d="M9 11h6M9 14.5h10M9 18h4"></path></svg>
+        </div>
+        <h3>Android</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>Android views, StaticLayout</dd></div>
+          <div><dt>embed</dt><dd>FlowView, Kotlin or Java, AAR</dd></div>
+          <div><dt>needs</dt><dd>Android 8, API 26+</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:140ms">
+        <div class="top">
+          <span class="no">03 / desktop</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="5" width="22" height="17" rx="2"></rect><path d="M3 10h22M6.5 7.5h.5M9 7.5h.5"></path></svg>
+        </div>
+        <h3>macOS</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>AppKit, Core Animation, CoreText</dd></div>
+          <div><dt>embed</dt><dd>AppView, Rust</dd></div>
+          <div><dt>needs</dt><dd>macOS 14+</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:210ms">
+        <div class="top">
+          <span class="no">04 / desktop</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="4" width="22" height="20" rx="1.5"></rect><path d="M3 9h22M8 4v20"></path></svg>
+        </div>
+        <h3>Windows</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>Win32, Direct2D, DirectWrite</dd></div>
+          <div><dt>embed</dt><dd>AppView, Rust</dd></div>
+          <div><dt>needs</dt><dd>Windows 10 1809+</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r>
+        <div class="top">
+          <span class="no">05 / desktop</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="4" width="22" height="20" rx="3"></rect><path d="M9 10l4 4-4 4M15.5 18H20"></path></svg>
+        </div>
+        <h3>Linux</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>GTK 4, Pango</dd></div>
+          <div><dt>embed</dt><dd>AppView, Rust</dd></div>
+          <div><dt>needs</dt><dd>GTK 4.14+</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:70ms">
+        <div class="top">
+          <span class="no">06 / desktop</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="6" width="14" height="11" rx="2"></rect><rect x="11" y="11" width="14" height="11" rx="2"></rect></svg>
+        </div>
+        <h3>GPUI</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>GPUI</dd></div>
+          <div><dt>embed</dt><dd>AppView, a GPUI view</dd></div>
+          <div><dt>needs</dt><dd>macOS, Windows; Linux with Vulkan</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:140ms">
+        <div class="top">
+          <span class="no">07 / terminal</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="3" y="5" width="22" height="18" rx="1.5"></rect><path d="M7 10l3 3-3 3M13 16h8"></path></svg>
+        </div>
+        <h3>TUI</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>ratatui, the Cell grid</dd></div>
+          <div><dt>embed</dt><dd>AppView, an area of a frame</dd></div>
+          <div><dt>needs</dt><dd>Terminals on macOS, Windows, Linux</dd></div>
+        </dl>
+      </article>
+      <article class="pcard" data-r style="--d:210ms">
+        <div class="top">
+          <span class="no">08 / browser</span>
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><circle cx="14" cy="14" r="10"></circle><path d="M4 14h20M14 4c3 3 3 17 0 20M14 4c-3 3-3 17 0 20"></path></svg>
+        </div>
+        <h3>Web</h3>
+        <dl>
+          <div><dt>drawn</dt><dd>HTML and CSS</dd></div>
+          <div><dt>embed</dt><dd>createPlayer, JavaScript, or an iframe</dd></div>
+          <div><dt>needs</dt><dd>Modern browsers</dd></div>
+        </dl>
+      </article>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>flow run --target ios | android | macos | windows | linux | gpui | tui | web</span><span>One command family, eight backends</span></div>
+</section>
+
+<!-- ============ 04 FORMS ============ -->
+<section class="sec" id="forms" data-nav="forms">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>04</i>Device forms</span>
+      <h2 data-split>One app, in each device's own form.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">The environment reports the kind of device as an idiom, such as phone, pad, desktop or terminal. Your layout can read it, and the interactions stay the platform's: a menu is a sheet on a phone and a popup on a desktop.</p>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="idioms" data-r>
+      <article class="idiom">
+        <div class="view">
+          <div class="mock mock-phone" aria-hidden="true">
+            <div class="notch"></div>
+            <div class="bar"><i></i><i></i><span class="t">phone</span></div>
+            <div class="row acc"></div>
+            <div class="row"></div>
+            <div class="row short"></div>
+            <div class="row"></div>
+            <div class="row short"></div>
+            <div class="tabs-bottom"><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="cap">
+          <span class="mono">idiom 01</span>
+          <h3>Phone</h3>
+          <p>Safe areas and the system tab bar on iOS and Android. Menus open as sheets.</p>
+          <span class="mono">--target ios · android</span>
+        </div>
+      </article>
+      <article class="idiom">
+        <div class="view">
+          <div class="mock mock-pad" aria-hidden="true">
+            <div class="side">
+              <div class="row acc"></div>
+              <div class="row"></div>
+              <div class="row short"></div>
+              <div class="row"></div>
+            </div>
+            <div class="main">
+              <div class="row"></div>
+              <div class="row"></div>
+              <div class="row short"></div>
+              <div class="row"></div>
+              <div class="row"></div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">
+          <span class="mono">idiom 02</span>
+          <h3>Pad</h3>
+          <p>A tablet reports the pad idiom. The same components, with room for a layout of your choosing.</p>
+          <span class="mono">platform.idiom · pad</span>
+        </div>
+      </article>
+      <article class="idiom">
+        <div class="view">
+          <div class="mock mock-desk" aria-hidden="true">
+            <div class="bar"><i></i><i></i><div class="menu"><i></i><i></i><i></i></div><span class="t">desktop</span></div>
+            <div class="split">
+              <div class="side" style="width:34%;border-right:1px solid var(--line);padding:8px 0">
+                <div class="row acc"></div>
+                <div class="row"></div>
+                <div class="row short"></div>
+              </div>
+              <div class="main" style="flex:1;padding:8px 0">
+                <div class="row"></div>
+                <div class="row"></div>
+                <div class="row short"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="cap">
+          <span class="mono">idiom 03</span>
+          <h3>Desktop</h3>
+          <p>A title bar and menus of the app's own, with keyboard shortcuts and hover. A menu opens as a popup.</p>
+          <span class="mono">--target macos · windows · linux</span>
+        </div>
+      </article>
+      <article class="idiom">
+        <div class="view">
+          <div class="mock-term" aria-hidden="true"><span class="d">inbox</span>
+<span class="k">&gt;</span> Ada            2m
+  Grace         17m
+  Linus          1h
+
+<span class="d">j/k move    / find</span>
+<span class="d">schematic, terminal colors</span></div>
+        </div>
+        <div class="cap">
+          <span class="mono">idiom 04</span>
+          <h3>Terminal</h3>
+          <p>Keyboard first, drawn on a grid of Cells, with the mouse as well. The terminal's own theme supplies the colors.</p>
+          <span class="mono">--target tui</span>
+        </div>
+      </article>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>platform.idiom: phone, pad, desktop, terminal</span><span>Same app, same signals, same components</span></div>
+</section>
+
+<!-- ============ 05 RUST ============ -->
+<section class="sec" id="rust" data-nav="rust">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>05</i>Rust</span>
+      <h2 data-split>Rust, where the app needs it.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">Start in TSX. Add a flowm crate in ext/ for a parser, a native view or heavy computation. TSX imports it with types generated from the Rust signatures. Or write the whole app in Rust and ship no JavaScript VM.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">ext/ crates</span>
+        <span class="chip">generated types</span>
+        <span class="chip c">components, modules, classes</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="split flip">
+      <div class="tree-wrap" data-r>
+        <div class="tree">
+<span class="d">my-app/</span>
+├─ <b>App.tsx</b>          <span class="d"># screens, signals</span>
+├─ <b>flow.json</b>         <span class="d"># app config</span>
+├─ <b>tsconfig.json</b>     <span class="d"># editor and check</span>
+└─ <span class="d">ext/</span>
+   └─ <span class="hl"><b>my-app-native/</b></span> <span class="d"># a flowm crate</span>
+      ├─ <b>Cargo.toml</b>
+      └─ <span class="d">src/</span>
+         └─ <span class="a">lib.rs</span>     <span class="d"># components, modules, classes</span>
+        </div>
+        <div class="chips">
+          <span class="chip c">TSX hot updates</span>
+          <span class="chip">Rust restart</span>
+          <span class="chip">Cargo check</span>
+        </div>
+      </div>
+      <div class="copy" data-r style="--d:120ms">
+        <span class="figtag"><i>mixed</i> template</span>
+        <h3>One boundary, typed on both sides.</h3>
+        <p>A flowm crate exports components, modules and classes. Props are a struct and events are an enum, and TSX imports them with types generated from the Rust signatures. TSX changes hot update; Rust changes restart.</p>
+        <div class="sig" data-r>#[component]
+pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
+    -&gt; impl IntoElement</div>
+        <div class="facts">
+          <div><b>01</b><span><strong>flow init my-app --template mixed</strong> adds the crate in ext/.</span></div>
+          <div><b>02</b><span><strong>flow init my-app --template rust</strong> starts a Cargo project with no JavaScript VM.</span></div>
+          <div><b>03</b><span>Embed in an existing iOS, Android or desktop app instead of packaging standalone.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>Rust builds use Cargo</span><span>TSX changes hot update; Rust changes restart</span></div>
+</section>
+
+<!-- ============ 06 REACTIVITY ============ -->
+<section class="sec" id="reactivity" data-nav="reactivity">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>06</i>Reactivity</span>
+      <h2 data-split>Only the views that changed are touched.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">A component runs once. Signals drive fine-grained bindings, and a change runs the bindings that read it. There is no element tree to rebuild and compare.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">components run once</span>
+        <span class="chip c">bindings, not renders</span>
+        <span class="chip">the graph is Rust</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="demo" data-r>
+      <div class="demo-view">
+        <span class="figtag"><i>live</i> schematic of the binding model</span>
+        <div class="demo-phone">
+          <div class="slot" data-slot data-reads="name"><span>Header title</span><b data-bind="name" data-prefix="">Hopper</b><span class="tag">bind</span></div>
+          <div class="slot" data-slot data-reads="name"><span>Primary action</span><b data-bind="name" data-prefix="Open ">Open Hopper</b><span class="tag">bind</span></div>
+          <div class="slot" data-slot data-reads="count"><span>Unread badge</span><b data-bind="count">3</b><span class="tag">bind</span></div>
+          <div class="slot" data-slot><span>Section label</span><b>Settings</b><span class="tag">static</span></div>
+          <div class="slot" data-slot data-reads="count"><span>Badge total</span><b data-bind="count">3</b><span class="tag">bind</span></div>
+          <div class="slot" data-slot><span>Divider</span><span class="tag">static</span></div>
+        </div>
+      </div>
+      <div class="demo-controls">
+        <div class="demo-field">
+          <label for="demoName">app.title signal</label>
+          <input id="demoName" value="Hopper" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="demo-actions">
+          <button id="demoCount" aria-pressed="false">Toggle badge</button>
+          <button id="demoReset">Reset</button>
+        </div>
+        <div class="demo-legend">
+          <span><b>app.title</b> → Header title, Primary action</span>
+          <span><b>app.unread</b> → Unread badge, Badge total</span>
+          <span>Section label, Divider: no signal read</span>
+        </div>
+        <div class="demo-readout">
+          <output id="demoOut" aria-live="polite">Type in the signal. Only the bindings that read it run.</output>
+          <span>4 bindings, 2 static nodes in this view</span>
+        </div>
+      </div>
+    </div>
+    <div class="cards3">
+      <article data-r>
+        <span class="mono">no diff</span>
+        <h3>Components run once.</h3>
+        <p>A component makes its signals and effects, then its view, once. After that only bindings run again.</p>
+      </article>
+      <article data-r style="--d:100ms">
+        <span class="mono">positions</span>
+        <h3>Rows are made once.</h3>
+        <p>A list row is made once and reads its index and the row count through a Position, which is a pair of signals.</p>
+      </article>
+      <article data-r style="--d:200ms">
+        <span class="mono">boundaries</span>
+        <h3>Failures stay local.</h3>
+        <p>A failure goes to the nearest error boundary of the owner it happened under. Resetting the boundary makes the view again.</p>
+      </article>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>Signal, memo, effect, owner, context</span><span>The same reactive model in TSX and in Rust</span></div>
+</section>
+
+<!-- ============ 07 RELEASES ============ -->
+<section class="sec" id="releases" data-nav="releases">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>07</i>Releases</span>
+      <h2 data-split>After release, your app can still take new UI.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">Apps can load TSX at run time, delivered as signed packages. Write the screen, check it, sign it, and run it in a host that verifies first. A package that needs a newer runtime than the app has is refused.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">.fpkg</span>
+        <span class="chip c">trial run and rollback</span>
+        <span class="chip">root and release keys</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="pipe" data-r>
+      <div class="step">
+        <span class="no">01 / write</span>
+        <h3>Write</h3>
+        <p>A screen is TSX. The build writes the bundle a package will carry.</p>
+        <span class="cmd">flow build</span>
+      </div>
+      <div class="step">
+        <span class="no">02 / check</span>
+        <h3>Check</h3>
+        <p>Type check with the native compiler, then run the app's tests headless.</p>
+        <span class="cmd">flow check · flow test</span>
+      </div>
+      <div class="step">
+        <span class="no">03 / sign</span>
+        <h3>Sign</h3>
+        <p>A root key certifies a release key. The release key signs the .fpkg, which carries that certificate.</p>
+        <span class="cmd">flow keygen · certify · publish</span>
+      </div>
+      <div class="step">
+        <span class="no">04 / run</span>
+        <h3>Run</h3>
+        <p>The iOS and Android hosts verify, run the new UI on trial, accept once it is healthy, and roll back if it is not.</p>
+        <span class="cmd">verify → trial → accept</span>
+      </div>
+    </div>
+    <div class="cards3">
+      <article data-r>
+        <span class="mono">ship 01 / native</span>
+        <h3>A standalone app.</h3>
+        <p>Package the app standalone for its platform, or embed the engine in an app you already have.</p>
+        <span class="chip">flow package</span>
+      </article>
+      <article data-r style="--d:100ms">
+        <span class="mono">ship 02 / web</span>
+        <h3>A static site.</h3>
+        <p>The web target packages the app as a static site on the engine's WASM build. Embed it with createPlayer or an iframe.</p>
+        <span class="chip c">--target web</span>
+      </article>
+      <article data-r style="--d:200ms">
+        <span class="mono">ship 03 / package</span>
+        <h3>A signed update.</h3>
+        <p>Send new TSX to an installed app as a signed package. The host decides which sandbox capabilities it gets.</p>
+        <span class="chip a">flow publish</span>
+      </article>
+    </div>
+    <div class="trust" data-r>
+      <div><span class="mono">rollback floor</span><span>A build older than the accepted one is refused.</span></div>
+      <div><span class="mono">every file hashed</span><span>The file table tiles the package; each SHA-256 is checked.</span></div>
+      <div><span class="mono">two key levels</span><span>Root keys certify release keys; release keys sign packages.</span></div>
+      <div><span class="mono">verify, then accept</span><span>Accepting raises the floor only after the new code has run.</span></div>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>Load order: dev server, then verified package, then shipped bundle</span><span>Revocation lists are signed by a root and only replace an older list</span></div>
+</section>
+
+<!-- ============ 08 LOOK ============ -->
+<section class="sec" id="behavior" data-nav="behavior">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>08</i>Look</span>
+      <h2 data-split>Behavior from the framework, the look from you.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">@intacht/flow/base supplies the accessible behavior of common controls and the platform pieces around them. Colors, type, spacing, shape and motion stay the app's. One toolchain serves the people and the agents building it.</p>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="behave" data-r>
+      <article>
+        <span class="mono">01 / behavior</span>
+        <h3>Unstyled primitives.</h3>
+        <p>@intacht/flow/base gives Button, Checkbox and Switch their behavior and accessible structure, with navigation, safe areas, dialogs, the keyboard and the status bar. The look is drawn by your app.</p>
+        <div class="viz">
+          <span class="chip a">@intacht/flow/base</span>
+          <span class="chip">navigation</span>
+          <span class="chip">dialogs</span>
+          <span class="chip">safe areas</span>
+          <span class="chip">status bar</span>
+        </div>
+      </article>
+      <article>
+        <span class="mono">02 / tokens</span>
+        <h3>Your theme, one file.</h3>
+        <p>theme.json holds the theme's CSS variables, such as radius and primary. Tailwind classes in TSX and typed styles in Rust apply it. The accent on this page is that theme's primary.</p>
+        <div class="viz">
+          <span class="swatch"><i class="a"></i>primary</span>
+          <span class="swatch"><i class="b"></i>tint</span>
+          <span class="swatch"><i class="c"></i>signal</span>
+          <span class="swatch"><i class="d"></i>ink</span>
+          <span class="swatch"><i class="e"></i>surface</span>
+        </div>
+      </article>
+      <article>
+        <span class="mono">03 / people and agents</span>
+        <h3>The same CLI for both.</h3>
+        <p>The flow skills teach a coding agent the framework's model. Editors and agents read the same generated TypeScript declarations, and both run the same commands.</p>
+        <div class="viz">
+          <span class="chip c">flow skills</span>
+          <span class="chip">Claude Code</span>
+          <span class="chip">Codex</span>
+          <span class="chip">Cursor</span>
+          <span class="chip">Gemini CLI</span>
+        </div>
+      </article>
+    </div>
+    <div class="checks" data-r>
+      <div><code>flow check</code><span>TypeScript types, checked with the native compiler. No Node.</span></div>
+      <div><code>flow test</code><span>Headless app tests: open a screen, type, press, assert.</span></div>
+      <div><code>flow test --target</code><span>The same tests in a platform's own windows, a simulator or a headless browser.</span></div>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>TypeScript declarations are generated</span><span>TSX, TSX with Rust, or Rust</span></div>
+</section>
+
+<!-- ============ 10 INSTALL ============ -->
+<section class="sec" id="install" data-nav="install">
+  <div class="sec-head">
+    <div>
+      <span class="idx mono" data-r><i>09</i>Install</span>
+      <h2 data-split>One command installs the CLI.</h2>
+    </div>
+    <div class="side">
+      <p class="lead" data-r style="--d:150ms">No clone, no Rust, no Git LFS and no account. The script downloads the flow binary for your machine and checks its SHA-256 before installing it.</p>
+      <div class="chips" data-r style="--d:260ms">
+        <span class="chip a">first release soon</span>
+        <span class="chip">no login</span>
+        <span class="chip c">checksum verified</span>
+      </div>
+    </div>
+  </div>
+  <div class="sec-body">
+    <div class="install" data-r>
+      <div class="install-cmds">
+        <span class="figtag"><i>install</i> once per machine</span>
+        <div class="cmdrow">
+          <span class="lab">sh</span>
+          <code id="cmdSh">curl -fsSL https://flow.xqua.dev/install.sh | sh</code>
+          <button class="copybtn" data-copy="cmdSh">Copy</button>
+        </div>
+        <div class="cmdrow">
+          <span class="lab">ps1</span>
+          <code id="cmdPs">irm https://flow.xqua.dev/install.ps1 | iex</code>
+          <button class="copybtn" data-copy="cmdPs">Copy</button>
+        </div>
+        <p class="small"><strong>The first public release is on its way;</strong> these commands start working the day it is published. macOS and Linux use the shell form, on arm64 or x86-64. Windows PowerShell uses the second. Run it once per machine; later upgrades are flow upgrade.</p>
+        <div class="chips">
+          <span class="chip c">no clone</span>
+          <span class="chip">no Git LFS</span>
+          <span class="chip">no account</span>
+        </div>
+      </div>
+      <div class="install-next">
+        <span class="figtag"><i>next</i> the command family</span>
+        <div class="nextlist">
+          <div><code>flow version</code><span>Prints the CLI version and the engine version it was built with.</span></div>
+          <div><code>flow upgrade</code><span>Upgrades from the latest release on this channel.</span></div>
+          <div><code>flow init my-app</code><span>Starts a TSX app: App.tsx, flow.json, tsconfig.json.</span></div>
+          <div><code>flow run my-app</code><span>Runs it with hot updates. Add --target for another platform.</span></div>
+        </div>
+      </div>
+      <div class="install-foot">
+        <span>engine 0.1.0 · Apache-2.0</span>
+        <span>The engine itself builds from source with Rust, LLVM and the platform C++ toolchain.</span>
+      </div>
+    </div>
+  </div>
+  <div class="rule-note mono"><span>Install needs no login</span><span>Downloads are public by design</span></div>
+</section>
+
+<!-- ============ CTA ============ -->
+<section class="sec cta" id="cta">
+  <canvas id="ctaField" aria-hidden="true"></canvas>
+  <div class="inner">
+    <span class="figtag" data-r><i>one</i> codebase · every surface</span>
+    <h2 data-split>Build it once. Watch it arrive everywhere.</h2>
+    <p class="lead" data-r style="--d:220ms">The same screen on a phone, a desktop, a browser and a terminal. The same engine underneath, and the same layout, state and logic.</p>
+    <div class="btns" data-r style="--d:340ms">
+      <a class="btn btn-solid" href="#install">Install flow
+        <svg aria-hidden="true" width="8" height="11" viewBox="0 0 9 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 1l5 5-5 5"/></svg>
+      </a>
+      <a class="btn btn-line" href="#platforms">See the eight targets</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="sec">
+  <div class="foot">
+    <div class="foot-brand">
+      <a class="brand" href="#top" aria-label="Flow home">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 22 22" fill="none">
+          <rect x="1.5" y="1.5" width="8" height="8" fill="currentColor"></rect>
+          <rect x="12.5" y="1.5" width="8" height="8" stroke="currentColor" stroke-width="1.2"></rect>
+          <rect x="1.5" y="12.5" width="8" height="8" stroke="currentColor" stroke-width="1.2"></rect>
+          <rect x="12.5" y="12.5" width="8" height="8" stroke="#58DDEB" stroke-width="1.2"></rect>
+        </svg>
+        Flow
+      </a>
+      <p>A Rust and TypeScript app framework. One app, eight native UIs.</p>
+      <div class="chips">
+        <span class="chip">engine 0.1.0</span>
+        <span class="chip a">Apache-2.0</span>
+      </div>
+    </div>
+    <nav aria-label="Product">
+      <span class="mono">Product</span>
+      <a href="#runtime">Runtime</a>
+      <a href="#tsx">The TSX client</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#rust">Rust</a>
+    </nav>
+    <nav aria-label="Shipping">
+      <span class="mono">Shipping</span>
+      <a href="#reactivity">Reactivity</a>
+      <a href="#releases">Signed releases</a>
+      <a href="#install">Install</a>
+    </nav>
+    <nav aria-label="Soon">
+      <span class="mono">Soon</span>
+      <span class="soon">Docs</span>
+      <span class="soon">Elements and API</span>
+      <span class="soon">Gallery</span>
+      <span class="soon">Playground</span>
+    </nav>
+    <nav aria-label="Project">
+      <span class="mono">Project</span>
+      <span>Version 0.1.0</span>
+      <span>License Apache-2.0</span>
+      <a href="#install">Public releases</a>
+    </nav>
+  </div>
+  <div class="wordmark sec" id="wordmark" aria-hidden="true">flow<span>flow</span></div>
+  <div class="legal sec">
+    <span>flow is made by InTacht Labs (<a href="https://intacht.com">https://intacht.com</a>). Apache-2.0.</span>
+    <span>Static site · no cookies</span>
+    <span>Docs publish when they exist</span>
+  </div>
+</footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => [...c.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+
+  /* ---------- word reveals ---------- */
+  $$("[data-split]").forEach(el => {
+    let i = 0;
+    const splitText = text => {
+      const frag = document.createDocumentFragment();
+      text.textContent.split(/(\s+)/).forEach(part => {
+        if (!part) return;
+        if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(" ")); return; }
+        const w = document.createElement("span");
+        w.className = "w";
+        w.setAttribute("aria-hidden", "true");
+        const wi = document.createElement("span");
+        wi.className = "wi";
+        wi.textContent = part;
+        wi.style.setProperty("--i", i++);
+        w.appendChild(wi);
+        frag.appendChild(w);
+      });
+      text.replaceWith(frag);
+    };
+    const walk = root => [...root.childNodes].forEach(ch => {
+      if (ch.nodeType === 3) splitText(ch);
+      else if (ch.nodeType === 1 && ch.nodeName !== "BR") walk(ch);
+    });
+    const label = el.textContent.replace(/\s+/g, " ").trim();
+    walk(el);
+    if (!el.getAttribute("aria-label")) el.setAttribute("aria-label", label);
+  });
+
+  /* ---------- reveal ---------- */
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      e.target.classList.add("in");
+      io.unobserve(e.target);
+    });
+  }, { threshold: 0.1, rootMargin: "0px 0px -4% 0px" });
+  $$("[data-r],[data-split],.sec,.wordmark").forEach(el => {
+    if (RM) el.classList.add("in");
+    else io.observe(el);
+  });
+
+  /* ---------- nav ---------- */
+  const menuBtn = $("#menuBtn"), links = $("#navlinks");
+  if (menuBtn && links) {
+    menuBtn.addEventListener("click", () => {
+      const open = links.classList.toggle("open");
+      menuBtn.setAttribute("aria-expanded", String(open));
+      menuBtn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    });
+    links.addEventListener("click", e => {
+      if (e.target.closest("a")) {
+        links.classList.remove("open");
+        menuBtn.setAttribute("aria-expanded", "false");
+        menuBtn.setAttribute("aria-label", "Open menu");
+      }
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && links.classList.contains("open")) {
+        links.classList.remove("open");
+        menuBtn.setAttribute("aria-expanded", "false");
+        menuBtn.focus();
+      }
+    });
+  }
+  const spyLinks = $$("[data-spy]");
+  const spy = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (!e.isIntersecting) return;
+      spyLinks.forEach(a => a.classList.toggle("active", a.dataset.spy === e.target.id));
+    });
+  }, { rootMargin: "-45% 0px -50% 0px" });
+  $$("[data-nav]").forEach(s => spy.observe(s));
+
+  /* ---------- small syntax pass ---------- */
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const TOK = /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|from|function|const|let|return|export|async|await|new|true|false|test|expect)\b|\b(\d+(?:\.\d+)?)\b/g;
+  $$(".code code").forEach(code => {
+    const src = code.textContent;
+    let out = "", last = 0, m;
+    TOK.lastIndex = 0;
+    while ((m = TOK.exec(src))) {
+      out += esc(src.slice(last, m.index));
+      if (m[1]) out += '<span class="c">' + esc(m[1]) + "</span>";
+      else if (m[2]) out += '<span class="s">' + esc(m[2]) + "</span>";
+      else if (m[3]) out += '<span class="k">' + esc(m[3]) + "</span>";
+      else out += '<span class="n">' + esc(m[4]) + "</span>";
+      last = m.index + m[0].length;
+    }
+    out += esc(src.slice(last));
+    code.innerHTML = out;
+  });
+
+  /* ---------- tabs ---------- */
+  const tabs = $$("[role=tab]");
+  const activate = tab => {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      const panel = document.getElementById(t.getAttribute("aria-controls"));
+      if (panel) panel.classList.toggle("on", on);
+    });
+  };
+  tabs.forEach((tab, idx) => {
+    tab.addEventListener("click", () => activate(tab));
+    tab.addEventListener("keydown", e => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      activate(next);
+    });
+  });
+
+  /* ---------- copy ---------- */
+  const writeClip = async text => {
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(text); return; } catch {}
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (!ok) throw new Error("copy unavailable");
+  };
+  const flash = (btn, label) => {
+    const was = btn.textContent;
+    btn.textContent = label;
+    btn.classList.add("done");
+    setTimeout(() => { btn.textContent = was; btn.classList.remove("done"); }, 1600);
+  };
+  $$("[data-copy]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const src = document.getElementById(btn.dataset.copy);
+      if (!src) return;
+      try { await writeClip(src.textContent.trim()); flash(btn, "Copied"); }
+      catch { flash(btn, "Failed"); }
+    });
+  });
+  const codeCopy = $("#codeCopy");
+  if (codeCopy) {
+    codeCopy.addEventListener("click", async () => {
+      const panel = $(".tabpanel.on code");
+      if (!panel) return;
+      try { await writeClip(panel.textContent); flash(codeCopy, "Copied"); }
+      catch { flash(codeCopy, "Failed"); }
+    });
+  }
+
+  /* ---------- reactivity demo ---------- */
+  const demo = $(".demo");
+  if (demo) {
+    const input = $("#demoName");
+    const countBtn = $("#demoCount");
+    const resetBtn = $("#demoReset");
+    const out = $("#demoOut");
+    const slots = $$("[data-slot]", demo);
+    const state = { name: "Hopper", count: 3 };
+    const render = () => {
+      $$("[data-bind=name]", demo).forEach(el => {
+        el.textContent = (el.dataset.prefix || "") + state.name;
+      });
+      $$("[data-bind=count]", demo).forEach(el => { el.textContent = String(state.count); });
+    };
+    const touch = reads => {
+      slots.forEach(s => {
+        const readsVal = s.dataset.reads;
+        if (!readsVal) { s.classList.add("off"); return; }
+        s.classList.remove("off");
+        const hit = readsVal === reads;
+        s.classList.toggle("hit", hit);
+        if (hit) { s.classList.remove("hit"); void s.offsetWidth; s.classList.add("hit"); }
+      });
+      const bound = slots.filter(s => s.dataset.reads === reads).length;
+      out.textContent = bound + " of 4 bindings ran · 2 static nodes untouched";
+    };
+    input.addEventListener("input", () => {
+      state.name = input.value.trim() === "" ? "Untitled" : input.value;
+      render();
+      touch("name");
+    });
+    countBtn.addEventListener("click", () => {
+      state.count = state.count === 3 ? 0 : 3;
+      countBtn.setAttribute("aria-pressed", String(state.count === 0));
+      countBtn.textContent = state.count === 0 ? "Restore badge" : "Toggle badge";
+      render();
+      touch("count");
+    });
+    resetBtn.addEventListener("click", () => {
+      state.name = "Hopper";
+      state.count = 3;
+      input.value = "Hopper";
+      countBtn.setAttribute("aria-pressed", "false");
+      countBtn.textContent = "Toggle badge";
+      render();
+      slots.forEach(s => s.classList.remove("hit", "off"));
+      out.textContent = "Reset. Only a change to a signal runs its bindings.";
+    });
+  }
+
+  /* ---------- CTA field ---------- */
+  const field = $("#ctaField");
+  if (field) {
+    let ctx, W, H, raf = 0, visible = false;
+    const fit = () => {
+      const r = field.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+      field.width = Math.max(1, Math.round(r.width * d));
+      field.height = Math.max(1, Math.round(r.height * d));
+      ctx = field.getContext("2d");
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      W = r.width; H = r.height;
+    };
+    const draw = t => {
+      ctx.clearRect(0, 0, W, H);
+      const cx = W / 2, cy = H / 2, max = Math.min(W, H) * 0.52;
+      for (let ring = 1; ring <= 16; ring++) {
+        const rad = (ring / 16) * max;
+        const n = 6 + ring * 7;
+        const a = 0.08 + 0.3 * Math.pow(0.5 + 0.5 * Math.sin(ring * 0.55 - t * 1.1), 2);
+        for (let k = 0; k < n; k++) {
+          const ang = (k / n) * Math.PI * 2 + ring * 0.22;
+          ctx.globalAlpha = a;
+          ctx.fillStyle = ring % 5 === 0 ? "#84B8FF" : "#58DDEB";
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, ring % 4 === 0 ? 1.7 : 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    };
+    const loop = now => { draw(now / 1000); if (visible && !RM) raf = requestAnimationFrame(loop); };
+    fit();
+    addEventListener("resize", () => { fit(); draw(2); });
+    if (RM) draw(2);
+    else {
+      new IntersectionObserver(entries => {
+        entries.forEach(e => {
+          visible = e.isIntersecting;
+          cancelAnimationFrame(raf);
+          if (visible) raf = requestAnimationFrame(loop);
+        });
+      }, { rootMargin: "100px" }).observe(field);
+    }
+  }
+
+  /* ---------- footer wordmark fill ---------- */
+  const wm = $("#wordmark");
+  if (wm) {
+    const onScroll = () => {
+      const left = document.documentElement.scrollHeight - innerHeight - scrollY;
+      wm.style.setProperty("--p", (RM ? 100 : (1 - clamp(left / (innerHeight * 0.4))) * 100) + "%");
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll);
+    onScroll();
+  }
+})();
+</script>
+</body>
+</html>

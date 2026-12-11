@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in flow does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security vulnerability, do not open an issue: use the private advisory flow in SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: flow version
+      description: The output of `flow --version`.
+      placeholder: flow 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How flow was installed
+      options:
+        - install.sh
+        - install.ps1
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and target
+      description: Host OS, architecture, and target (`macos`, `linux`, `windows`, `ios`, `android`, `web`, `tui`).
+      placeholder: Ubuntu 24.04 x86_64, target linux
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands and minimal repro snippet if applicable.
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, with exit code and error output.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: Remove local paths or secrets you do not want public.
+      render: text

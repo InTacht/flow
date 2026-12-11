@@ -1,0 +1,4 @@
+{
+  "extends": "./.flow/tsconfig.json",
+  "include": ["**/*.ts", "**/*.tsx"]
+}

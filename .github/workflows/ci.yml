@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # rustfmt.toml uses unstable options (import grouping), so xqua fmt runs
+  # rustfmt on a pinned nightly matching CONTRIBUTING.md.
+  RUST_NIGHTLY: "nightly-2026-11-29"
+
+jobs:
+  linux:
+    name: Linux (xqua fmt, clippy, test, starter)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: latest
+      - name: Install clippy and pinned nightly rustfmt
+        run: |
+          rustup component add clippy
+          rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rustfmt
+      - name: Lock check and fetch
+        run: |
+          xqua lock --check --json
+          xqua fetch --json
+      - name: Format
+        run: xqua fmt --toolchain "$RUST_NIGHTLY" --all --check --json
+      - name: Clippy
+        run: >-
+          xqua clippy
+          -p flow-kernel -p flow-js -p flow-engine -p flow-command
+          -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
+          -p flow-i18n -p flow-updater -p flow-macros -p flow-platform-tui --json
+      - name: Test
+        run: >-
+          xqua test
+          -p flow-kernel -p flow-js -p flow-engine -p flow-command
+          -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
+          -p flow-i18n -p flow-updater -p flow-macros -p flow-platform-tui --json
+      - name: Starter and showcase check and headless test
+        run: |
+          xqua exec -p flow-command --bin flow -- check examples/starter
+          xqua exec -p flow-command --bin flow -- test examples/starter
+          xqua exec -p flow-command --bin flow -- check examples/play
+          xqua exec -p flow-command --bin flow -- test examples/play
+
+  macos:
+    name: macOS (xqua check platform crates)
+    runs-on: macos-15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: latest
+      - name: Fetch and check
+        run: |
+          xqua fetch --json
+          xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app --json
+
+  windows:
+    name: Windows (xqua check platform crates)
+    runs-on: windows-2022
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: latest
+      - name: Fetch and check
+        shell: bash
+        run: |
+          xqua fetch --json
+          xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json
