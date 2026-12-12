@@ -48,7 +48,7 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Install wrangler
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build and check the Worker bundle
         run: |
           set -euo pipefail
@@ -87,7 +87,7 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Install wrangler
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build
         run: ./build.sh
       - name: Upload the version
@@ -139,7 +139,7 @@ jobs:
             gh api --method PATCH "repos/$GH_REPO/issues/comments/$id" -f body="$body" >/dev/null
             echo "updated comment $id"
           else
-            gh api --method POST "repos/$GH_REPO/issues/comments/$id" -f body="$body" >/dev/null
+            gh api --method POST "repos/$GH_REPO/issues/$PR/comments" -f body="$body" >/dev/null
             echo "posted a new comment"
           fi
 
@@ -170,7 +170,7 @@ jobs:
           cache: npm
           cache-dependency-path: website/package-lock.json
       - name: Install wrangler
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build
         run: ./build.sh
       - name: Deploy

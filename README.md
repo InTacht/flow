@@ -1,6 +1,10 @@
 # Flow
 
-Flow is an open-source app framework backed by Rust and TypeScript: one codebase ships iOS, Android, web, macOS, Windows, Linux, GPUI, and terminal apps. This repository holds the engine, the `flow` CLI, the themed UI kit, the examples, the docs content, and the flow.xqua.dev site.
+[![CI](https://github.com/InTacht/flow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/InTacht/flow/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/website-flow.xqua.dev-blue)](https://flow.xqua.dev)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+Flow is an open-source, ultra-fast cross-platform application framework backed by Rust, TypeScript, and the [xqua](https://xqua.dev) toolchain: build standalone or embeddable native apps for iOS, Android, macOS, Windows, Linux, GPUI, terminal, and web from one codebase. This repository holds the engine, the `flow` CLI, the themed UI kit, the examples, the docs content, and the [flow.xqua.dev](https://flow.xqua.dev) site.
 
 The engine is Flow's own code in this repository (`crates/`, the root Cargo workspace): a Rust runtime, reactive graph, layout, and native renderers per platform, with app screens in TSX run on QuickJS (or written in Rust). The framework overview is [docs/engine.md](docs/engine.md). Screens are Flow engine UI, not React.
 

@@ -4,6 +4,14 @@
   "compatibility_date": "2026-11-20",
   "workers_dev": true,
   "preview_urls": true,
+  // Production only: `wrangler deploy` attaches the custom domain.
+  // `wrangler versions upload` (PR previews) deploys no routes.
+  "routes": [
+    {
+      "pattern": "flow.xqua.dev",
+      "custom_domain": true
+    }
+  ],
   "dev": {
     "ip": "0.0.0.0",
     "port": 8792
