@@ -130,31 +130,11 @@ fn is_source(path: &Path) -> bool {
     }) && !path.to_string_lossy().ends_with('~')
 }
 
-fn xqua_available() -> bool {
-    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FOUND.get_or_init(|| {
-        Command::new("xqua")
-            .arg("--version")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    })
-}
-
-/// The CLI, rebuilt after each change. Prefers `xqua build` on Linux x86_64
-/// when `xqua` is installed and `CARGO` is not explicitly set.
+/// The CLI, rebuilt after each change. Prefers `xqua build` when installed
+/// and `CARGO` / `FLOW_TOOLCHAIN=cargo` are not set.
 fn build_cli(root: &Path) -> anyhow::Result<()> {
-    if cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        && std::env::var_os("CARGO").is_none()
-        && xqua_available()
-    {
-        let mut cmd = Command::new("xqua");
-        cmd.args(["build", "-p", "flow-command"]).current_dir(root);
-        return term::cargo(&mut cmd, "flow");
-    }
     term::cargo(
-        crate::cargo::unlocked("build")
+        crate::cargo::xqua_or_cargo("build")
             .args(["-p", "flow-command"])
             .current_dir(root),
         "flow",

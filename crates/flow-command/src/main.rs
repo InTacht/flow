@@ -39,6 +39,7 @@ mod test_android;
 mod test_host;
 mod test_ios;
 mod test_web;
+mod toolchain;
 mod ui;
 mod updater;
 mod web;

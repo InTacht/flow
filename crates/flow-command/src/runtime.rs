@@ -337,8 +337,7 @@ pub(crate) fn package_dir(
     name: &str,
     version: Option<&str>,
 ) -> anyhow::Result<PathBuf> {
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let output = Command::new(cargo)
+    let output = crate::toolchain::cargo_metadata_command()
         .args(["metadata", "--format-version", "1", "--manifest-path"])
         .arg(manifest)
         .output()
@@ -474,8 +473,7 @@ pub(crate) fn web(kind: WebKind, build: bool) -> anyhow::Result<Option<WebRuntim
         .join("web");
     let features = kind.features();
     if build {
-        let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-        let mut command = Command::new(&cargo);
+        let mut command = crate::toolchain::cargo_fallback_command();
         command
             .args(["build", "--profile", "web", "-p", "flow-platform-web"])
             .args(features)
@@ -766,46 +764,18 @@ pub(crate) fn cross_build(cmd: &mut Command, triple: Option<&str>) -> anyhow::Re
     Ok(())
 }
 
-/// Whether `xqua` is installed on `PATH` for native Linux checkout builds.
-fn xqua_available() -> bool {
-    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FOUND.get_or_init(|| {
-        Command::new("xqua")
-            .arg("--version")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    })
-}
-
-/// Whether a checkout host build should run through `xqua`'s native engine
-/// instead of `cargo`.
-fn use_xqua(root: &Path, args: &[&str], triple: Option<&str>) -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        && env::var_os("CARGO").is_none()
-        && triple.is_none()
-        && args.first() == Some(&"build")
-        && !args.contains(&"--profile")
-        && root.join("crates/flow-ios-host/Cargo.toml").is_file()
-        && xqua_available()
-}
-
-/// Runs `xqua` (when available on Linux x86_64 for native host builds) or
-/// `cargo` in the checkout `root`: the step "building <what>".
+/// Runs `xqua` (when available for native checkout host builds) or `cargo`
+/// in the checkout `root`: the step "building <what>".
 fn cargo(root: &Path, args: &[&str], what: &str) -> anyhow::Result<()> {
     let triple = args
         .iter()
         .position(|arg| *arg == "--target")
         .and_then(|i| args.get(i + 1).copied());
-    if use_xqua(root, args, triple) {
-        let mut cmd = Command::new("xqua");
-        return crate::ui::cargo(cmd.args(args).current_dir(root), what);
+    let (mut cmd, used_xqua) = crate::toolchain::host_build_command(root, args, triple);
+    if !used_xqua {
+        cross_build(&mut cmd, triple)?;
     }
-    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let mut cmd = Command::new(&cargo);
-    cross_build(&mut cmd, triple)?;
-    crate::ui::cargo(cmd.args(args).current_dir(root), what)
+    crate::ui::cargo(&mut cmd, what)
 }
 
 /// What the step of a build for `triple` adds to its name when that is not

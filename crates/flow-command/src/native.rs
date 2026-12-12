@@ -580,22 +580,15 @@ fn embed_libraries(root: &Path, platform: Platform, rebuild: bool) -> anyhow::Re
         }
     }
     let task = match platform {
-        Platform::Ios => vec!["xtask", "ios-embed"],
-        Platform::Android => vec!["xtask", "android-embed"],
+        Platform::Ios => "ios-embed",
+        Platform::Android => "android-embed",
     };
     println!(
-        "building the engine for {} (`cargo {}` in this checkout; slow, once)",
-        platform.dir(),
-        task.join(" ")
+        "building the engine for {} (`xtask {task}` in this checkout; slow, once)",
+        platform.dir()
     );
-    let cargo = std::env::var_os("CARGO")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("cargo"));
-    let mut cmd = Command::new(cargo);
-    cmd.current_dir(root)
-        .args(&task)
-        .env_remove("CARGO_TARGET_DIR");
-    let status = cmd.status().context("cargo xtask")?;
+    let mut cmd = crate::toolchain::xtask_command(root, &[task]);
+    let status = cmd.status().context("xtask embed build")?;
     if !status.success() {
         bail!("the engine's embed build failed");
     }

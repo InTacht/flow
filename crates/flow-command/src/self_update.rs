@@ -253,7 +253,10 @@ pub(crate) fn agent() -> ureq::Agent {
 }
 
 /// Follows redirects (the assets are served from another host).
-fn get(agent: &ureq::Agent, url: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
+pub(crate) fn get(
+    agent: &ureq::Agent,
+    url: &str,
+) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
     let mut url = url.to_owned();
     for _ in 0..10 {
         let response = agent

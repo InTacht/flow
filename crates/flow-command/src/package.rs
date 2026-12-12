@@ -1444,15 +1444,10 @@ fn trimmed_runner(entry: &Path, target: PackageTarget) -> bool {
     if !this_machine || std::env::var_os("FLOW_RUNTIME").is_some() {
         return false;
     }
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let has_cargo = std::process::Command::new(cargo)
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !has_cargo {
+    if !crate::toolchain::has_rust_builder() {
         ui::note(
-            "no cargo here: the package has the prebuilt runner, with every native feature; \
-             install Rust (rustup.rs) to build one with only those the app uses",
+            "no xqua or cargo here: the package has the prebuilt runner, with every native feature; \
+             install xqua (xqua.dev) or Rust (rustup.rs) to build one with only those the app uses",
         );
         return false;
     }

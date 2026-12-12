@@ -58,7 +58,7 @@
 //! those, so a crate cannot close `<application>` or `<queries>` to write
 //! elsewhere in the manifest.
 
-use std::{collections::BTreeMap, path::Path, process::Command};
+use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{Context as _, bail};
 use serde_json::{Map, Value};
@@ -172,7 +172,7 @@ impl ModuleMeta {
         manifest: &Path,
         triples: &[&str],
     ) -> anyhow::Result<(Self, Vec<String>)> {
-        let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        let mut cmd = crate::toolchain::cargo_metadata_command();
         cmd.args(["metadata", "--format-version", "1", "--manifest-path"])
             .arg(manifest);
         for triple in triples {

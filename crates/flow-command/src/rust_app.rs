@@ -4535,10 +4535,11 @@ pub(crate) fn cargo_target_directory(workspace: &Path) -> Option<PathBuf> {
     json.get("target_directory")?.as_str().map(PathBuf::from)
 }
 
-/// The `cargo` to run: Cargo's own when it runs `flow`, else the one on
-/// `PATH`.
+/// The `cargo` binary used for generated app workspaces (routed through
+/// [`crate::toolchain::cargo_bin`] until `xqua` supports generated workspace
+/// builds directly).
 pub(crate) fn cargo() -> std::ffi::OsString {
-    env::var_os("CARGO").unwrap_or_else(|| "cargo".into())
+    crate::toolchain::cargo_bin()
 }
 
 /// Has `cmd`, a build for `triple` (`None`: this machine), compile for the

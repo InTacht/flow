@@ -11,7 +11,44 @@
 //! The root workspace's lock is current by the time they run: the outer
 //! `cargo run -p xtask` has resolved that same workspace.
 
-use std::{env, process::Command};
+use std::{
+    env,
+    ffi::OsStr,
+    process::{Command, Stdio},
+    sync::OnceLock,
+};
+
+/// Whether `xqua` is installed on `PATH` and not overridden by `CARGO` or
+/// `FLOW_TOOLCHAIN=cargo`.
+pub(crate) fn xqua_available() -> bool {
+    if env::var_os("CARGO").is_some()
+        || env::var_os("FLOW_TOOLCHAIN")
+            .as_deref()
+            .is_some_and(|v| v == OsStr::new("cargo"))
+    {
+        return false;
+    }
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        Command::new("xqua")
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+/// Runs `xqua <subcommand>` when `xqua` is available on `PATH`, falling back
+/// to unlocked `cargo <subcommand>`.
+pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
+    if xqua_available() {
+        let mut cmd = Command::new("xqua");
+        cmd.arg(subcommand);
+        return cmd;
+    }
+    unlocked(subcommand)
+}
 
 /// `cargo <subcommand> --locked`: what the tasks build (the distribution,
 /// the Android, iOS and web runtimes), so that it is made from the
