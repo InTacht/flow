@@ -52,10 +52,10 @@ jobs:
           -p flow-i18n -p flow-updater -p flow-macros -p flow-platform-tui --json
       - name: Starter and showcase check and headless test
         run: |
-          xqua exec -p flow-command --bin flow -- check examples/starter
-          xqua exec -p flow-command --bin flow -- test examples/starter
-          xqua exec -p flow-command --bin flow -- check examples/play
-          xqua exec -p flow-command --bin flow -- test examples/play
+          xqua exec --sandbox off -p flow-command --bin flow -- check examples/starter
+          xqua exec --sandbox off -p flow-command --bin flow -- test examples/starter
+          xqua exec --sandbox off -p flow-command --bin flow -- check examples/play
+          xqua exec --sandbox off -p flow-command --bin flow -- test examples/play
 
   macos:
     name: macOS (xqua check platform crates)
