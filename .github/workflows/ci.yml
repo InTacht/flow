@@ -93,5 +93,6 @@ jobs:
         shell: bash
         run: |
           xqua task ls --json
-          xqua fetch --json
+          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1 cas.rename os error 5 race (InTacht/xqua#85); revisit: remove --jobs 1 once fixed.
+          xqua fetch --jobs 1 --json
           xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json

@@ -86,7 +86,13 @@ jobs:
           version: latest
       - name: Fetch dependencies
         shell: bash
-        run: xqua fetch --json
+        run: |
+          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1 cas.rename os error 5 race (InTacht/xqua#85); revisit: remove --jobs 1 once fixed.
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            xqua fetch --jobs 1 --json
+          else
+            xqua fetch --json
+          fi
       - name: Build CLI and platform runtime
         shell: bash
         run: |
