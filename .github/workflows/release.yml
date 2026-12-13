@@ -26,7 +26,7 @@ jobs:
   build:
     name: Build ${{ matrix.host }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
@@ -86,13 +86,7 @@ jobs:
           version: latest
       - name: Fetch dependencies
         shell: bash
-        run: |
-          # ceiling: serialize Windows xqua fetch to avoid pre-v0.4.1 state/roots.lock contention; revisit: remove --jobs 1 when xqua v0.4.1 ships.
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            xqua fetch --jobs 1 --json
-          else
-            xqua fetch --json
-          fi
+        run: xqua fetch --json
       - name: Build CLI and platform runtime
         shell: bash
         run: |
