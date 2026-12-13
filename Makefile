@@ -1,7 +1,11 @@
 # Maintainer commands. App developers do not use this file:
-# they install with curl once, then run `flow upgrade`.
+# they install once, then run `flow upgrade`.
+# Note: scripts/release.sh is the legacy raw-Cargo release helper;
+# .github/workflows/release.yml is the canonical xqua release workflow.
 #
 #   make dev            check and test the starter app
+#   make verify         verify starter, showcase, UI, and static website
+#   make test           run host-compatible workspace crate checks/tests
 #   make release        bump, tag, build in dist/ (no upload)
 
 BUMP ?= patch
@@ -9,8 +13,8 @@ BUMP ?= patch
 .PHONY: dev engine verify test clean version bump tag release release-dry artifacts cli
 
 dev:
-	xqua exec -p flow-command --bin flow -- check examples/starter
-	xqua exec -p flow-command --bin flow -- test examples/starter
+	xqua task run example-starter-check
+	xqua task run example-starter-test
 
 engine: artifacts
 
@@ -18,15 +22,19 @@ artifacts:
 	./scripts/release.sh artifacts
 
 verify:
-	xqua exec -p flow-command --bin flow -- check examples/starter
-	xqua exec -p flow-command --bin flow -- test examples/starter
-	xqua exec -p flow-command --bin flow -- check examples/play
+	xqua task run verify
 
+# ceiling: xqua 0.4.0 lacks --exclude for multi-OS --workspace, revisit: xqua v0.5.0.
 test:
-	# The whole workspace, engine crates included.
-	xqua test --workspace
+	@os=$$(uname -s); \
+	if [ "$$os" = "Darwin" ]; then \
+		xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app; \
+	else \
+		xqua task run test-linux; \
+	fi
 
 clean:
+	xqua clean
 	rm -rf target dist
 
 version:

@@ -18,8 +18,21 @@ use std::{
     sync::OnceLock,
 };
 
-/// Whether `xqua` is installed on `PATH` and not overridden by `CARGO` or
-/// `FLOW_TOOLCHAIN=cargo`.
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 4, 0);
+
+fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
+    stdout.split_whitespace().find_map(|token| {
+        let core = token.trim_start_matches('v').split(['-', '+']).next()?;
+        let mut parts = core.split('.');
+        let major = parts.next()?.parse::<u64>().ok()?;
+        let minor = parts.next()?.parse::<u64>().ok()?;
+        let patch = parts.next()?.parse::<u64>().ok()?;
+        parts.next().is_none().then_some((major, minor, patch))
+    })
+}
+
+/// Whether `xqua` (`>= 0.4.0`) is installed on `PATH` and not overridden by
+/// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
         || env::var_os("FLOW_TOOLCHAIN")
@@ -32,10 +45,13 @@ pub(crate) fn xqua_available() -> bool {
     *FOUND.get_or_init(|| {
         Command::new("xqua")
             .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
+            .stdin(Stdio::null())
+            .output()
+            .is_ok_and(|out| {
+                out.status.success()
+                    && parse_xqua_version(&String::from_utf8_lossy(&out.stdout))
+                        .is_some_and(|v| v >= MIN_XQUA_VERSION)
+            })
     })
 }
 
@@ -55,6 +71,12 @@ pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
 /// versions the lock files record or not at all. `--locked` follows the
 /// subcommand, which every cargo command takes it after (`metadata`,
 /// `rustc` and `clippy` too), before any `--` that hands the rest on.
+///
+/// ceiling: `dist.rs`, `web.rs`, `compat.rs`, `android.rs`, and `ios.rs` keep
+/// this Cargo fallback seam until `xqua v0.5.0`/`v0.5.1` adds `--manifest-path`
+/// and external path deps (`crates/gpui`), target-scoped `wasm32` rustflags +
+/// mixed `cdylib+rlib` LTO, `--target-dir`, Android NDK / iOS cross-linkers, and
+/// `rustc --crate-type staticlib`.
 pub(crate) fn command(subcommand: &str) -> Command {
     let mut cmd = unlocked(subcommand);
     cmd.arg("--locked");
@@ -65,6 +87,9 @@ pub(crate) fn command(subcommand: &str) -> Command {
 /// the point, the development loop's rebuilds (`cargo run`, after the
 /// developer edits a manifest) and flow-compat's run on a copy of this
 /// workspace's lock, which lacks flow-compat's own packages.
+///
+/// ceiling: retained for `cargo metadata` and `--target-dir` fallback paths
+/// until `xqua v0.5.1` adds native metadata and target-dir support.
 pub(crate) fn unlocked(subcommand: &str) -> Command {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.arg(subcommand);
@@ -73,7 +98,7 @@ pub(crate) fn unlocked(subcommand: &str) -> Command {
 
 #[cfg(test)]
 mod tests {
-    use super::{command, unlocked};
+    use super::{MIN_XQUA_VERSION, command, parse_xqua_version, unlocked};
 
     #[test]
     fn locked_follows_the_subcommand_before_any_double_dash() {
@@ -94,6 +119,14 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn parses_xqua_version_for_xtask_availability() {
+        assert_eq!(parse_xqua_version("xqua 0.4.0\n"), Some((0, 4, 0)));
+        assert!(parse_xqua_version("xqua 0.3.3").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.4.0").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua v0.5.0-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 
     #[test]

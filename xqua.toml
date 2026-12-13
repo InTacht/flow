@@ -1,0 +1,318 @@
+# Workspace declaration for InTacht/flow on xqua (v0.4.0 schema).
+# ceiling: add [build] read_patch = "auto" and [gates.signing] once xqua v0.4.1 ships.
+
+[workspace]
+schema = 1
+name = "flow"
+members = []
+
+[sessions]
+landing = "gated"
+
+[scope]
+protected = [
+  "Cargo.lock",
+  "xqua.toml",
+  ".github/workflows/**",
+  "crates/flow-package/src/format.rs",
+  "crates/flow-updater/src/verify.rs",
+]
+high_risk = [
+  "crates/flow-command/src/toolchain.rs",
+  "crates/flow-command/src/self_update.rs",
+  "crates/flow-updater/**",
+  "crates/flow-package/**",
+  "scripts/install/**",
+]
+
+[gates]
+required = ["fmt", "clippy-linux", "test-linux", "play-tests"]
+
+[[gates.checks]]
+name = "fmt"
+argv = ["xqua", "fmt", "--toolchain", "nightly-2026-11-29", "--all", "--check"]
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[gates.checks]]
+name = "clippy-linux"
+argv = [
+  "xqua",
+  "clippy",
+  "-p", "flow-kernel",
+  "-p", "flow-js",
+  "-p", "flow-engine",
+  "-p", "flow-command",
+  "-p", "flow-bundler",
+  "-p", "flow-base",
+  "-p", "flow-package",
+  "-p", "flow-dev",
+  "-p", "xtask",
+  "-p", "flow-i18n",
+  "-p", "flow-updater",
+  "-p", "flow-macros",
+  "-p", "flow-testing",
+  "-p", "flow-platform-tui",
+]
+sandbox = "auto"
+network = false
+
+[[gates.checks]]
+name = "test-linux"
+argv = [
+  "xqua",
+  "test",
+  "-p", "flow-kernel",
+  "-p", "flow-js",
+  "-p", "flow-engine",
+  "-p", "flow-command",
+  "-p", "flow-bundler",
+  "-p", "flow-base",
+  "-p", "flow-package",
+  "-p", "flow-dev",
+  "-p", "xtask",
+  "-p", "flow-i18n",
+  "-p", "flow-updater",
+  "-p", "flow-macros",
+  "-p", "flow-testing",
+  "-p", "flow-platform-tui",
+]
+sandbox = "auto"
+network = false
+
+[[gates.checks]]
+name = "play-tests"
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "test",
+  "examples/play",
+]
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "build-cli"
+description = "Build the flow CLI binary in dev profile"
+argv = ["xqua", "build", "-p", "flow-command", "--bin", "flow"]
+inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "ui-check"
+description = "Run headless UI fixture test exercising @intacht/flow-ui and packages/ui/tests/App.tsx"
+depends_on = ["build-cli"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "test",
+  "examples/play/tests/gallery-ui.test.tsx",
+]
+inputs = ["packages/ui/**", "examples/play/tests/gallery-ui.test.tsx"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "example-starter-check"
+description = "Typecheck examples/starter (also typechecks packages/ui/src)"
+depends_on = ["build-cli"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "check",
+  "examples/starter",
+]
+inputs = ["examples/starter/**", "packages/ui/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = true
+
+[[tasks]]
+name = "example-starter-test"
+description = "Run examples/starter headless UI tests"
+depends_on = ["build-cli"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "test",
+  "examples/starter",
+]
+inputs = ["examples/starter/**", "packages/ui/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "example-play-check"
+description = "Typecheck examples/play showcase app"
+depends_on = ["example-starter-check"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "check",
+  "examples/play",
+]
+inputs = ["examples/play/**", "packages/ui/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = true
+
+[[tasks]]
+name = "example-play-test"
+description = "Run examples/play 510-test showcase suite"
+depends_on = ["build-cli"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "test",
+  "examples/play",
+]
+inputs = ["examples/play/**", "packages/ui/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "test-linux"
+description = "Run all Linux-eligible Rust workspace crate test suites"
+argv = [
+  "xqua",
+  "test",
+  "-p", "flow-kernel",
+  "-p", "flow-js",
+  "-p", "flow-engine",
+  "-p", "flow-command",
+  "-p", "flow-bundler",
+  "-p", "flow-base",
+  "-p", "flow-package",
+  "-p", "flow-dev",
+  "-p", "xtask",
+  "-p", "flow-i18n",
+  "-p", "flow-updater",
+  "-p", "flow-macros",
+  "-p", "flow-testing",
+  "-p", "flow-platform-tui",
+]
+inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
+outputs = []
+cache = false
+# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+sandbox = "off"
+network = false
+
+[[tasks]]
+name = "site-build"
+description = "Assemble static flow.xqua.dev bundle into website/dist"
+argv = ["sh", "website/build.sh"]
+inputs = [
+  "website/build.sh",
+  "website/public/**",
+  "website/theme.css",
+  "scripts/install/**",
+]
+outputs = [
+  "website/dist/index.html",
+  "website/dist/404.html",
+  "website/dist/site.css",
+  "website/dist/llms.txt",
+  "website/dist/theme.css",
+  "website/dist/install.sh",
+  "website/dist/install.ps1",
+]
+cache = true
+sandbox = "auto"
+network = false
+
+[[tasks]]
+name = "site-deploy"
+description = "Deploy flow.xqua.dev via Wrangler with ephemeral secrets"
+depends_on = ["site-build"]
+cwd = "website"
+argv = ["npx", "wrangler", "deploy"]
+inputs = ["website/wrangler.jsonc", "website/dist/**"]
+outputs = []
+secrets = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+cache = false
+side_effect = true
+sandbox = "auto"
+network = true
+
+[[tasks]]
+name = "verify"
+description = "Full local verification barrier (examples, UI, and website)"
+depends_on = [
+  "ui-check",
+  "example-starter-check",
+  "example-starter-test",
+  "example-play-check",
+  "example-play-test",
+  "site-build",
+]
+argv = ["true"]
+inputs = []
+outputs = []
+cache = false
+sandbox = "auto"
+network = false
+
+[[tasks]]
+name = "dev-play"
+description = "Launch interactive examples/play host (needs host display socket)"
+depends_on = ["build-cli"]
+argv = [
+  "xqua",
+  "exec",
+  "--sandbox", "off",
+  "-p", "flow-command",
+  "--bin", "flow",
+  "--",
+  "run",
+  "examples/play",
+]
+inputs = []
+outputs = []
+cache = false
+side_effect = true
+sandbox = "off"
+network = true

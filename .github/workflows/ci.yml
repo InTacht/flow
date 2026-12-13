@@ -32,9 +32,10 @@ jobs:
         run: |
           rustup component add clippy
           rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rustfmt
-      - name: Lock check and fetch
+      - name: Lock check, workspace manifest, and fetch
         run: |
           xqua lock --check --json
+          xqua task ls --json
           xqua fetch --json
       - name: Format
         run: xqua fmt --toolchain "$RUST_NIGHTLY" --all --check --json
@@ -43,19 +44,24 @@ jobs:
           xqua clippy
           -p flow-kernel -p flow-js -p flow-engine -p flow-command
           -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
-          -p flow-i18n -p flow-updater -p flow-macros -p flow-platform-tui --json
+          -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
+          -p flow-platform-tui --json
       - name: Test
         run: >-
           xqua test
           -p flow-kernel -p flow-js -p flow-engine -p flow-command
           -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
-          -p flow-i18n -p flow-updater -p flow-macros -p flow-platform-tui --json
-      - name: Starter and showcase check and headless test
+          -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
+          -p flow-platform-tui --json
+      - name: Starter, UI, and showcase check and headless test
         run: |
+          xqua exec --sandbox off -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/starter
           xqua exec --sandbox off -p flow-command --bin flow -- test examples/starter
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/play
           xqua exec --sandbox off -p flow-command --bin flow -- test examples/play
+      - name: Website build task
+        run: xqua task run site-build --json
 
   macos:
     name: macOS (xqua check platform crates)
@@ -67,8 +73,9 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: latest
-      - name: Fetch and check
+      - name: Validate workspace, fetch, and check
         run: |
+          xqua task ls --json
           xqua fetch --json
           xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app --json
 
@@ -82,8 +89,9 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: latest
-      - name: Fetch and check
+      - name: Validate workspace, fetch, and check
         shell: bash
         run: |
+          xqua task ls --json
           xqua fetch --json
           xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json
