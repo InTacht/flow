@@ -100,6 +100,7 @@ struct File {
     path: &'static str,
     bytes: &'static [u8],
     text: bool,
+    #[cfg_attr(not(unix), allow(dead_code))]
     executable: bool,
 }
 

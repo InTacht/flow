@@ -45,14 +45,14 @@ jobs:
           -p flow-kernel -p flow-js -p flow-engine -p flow-command
           -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
           -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
-          -p flow-platform-tui --json
+          -p flow-platform-tui --read-patch require --json
       - name: Test
         run: >-
           xqua test
           -p flow-kernel -p flow-js -p flow-engine -p flow-command
           -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
           -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
-          -p flow-platform-tui --json
+          -p flow-platform-tui --read-patch require --json
       - name: Starter, UI, and showcase check and headless test
         run: |
           xqua exec --sandbox off -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
@@ -62,6 +62,25 @@ jobs:
           xqua exec --sandbox off -p flow-command --bin flow -- test examples/play
       - name: Website build task
         run: xqua task run site-build --json
+
+  linux-gui:
+    name: Linux GUI (xqua check GTK/WebKit crates)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux GTK and WebKitGTK dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libwebkitgtk-6.0-dev
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: latest
+      - name: Fetch and check Linux GUI crates
+        run: |
+          xqua fetch --json
+          xqua check -p flow-platform-linux -p flow-linux-host -p flow-linux-app --read-patch require --json
 
   macos:
     name: macOS (xqua check platform crates)
@@ -93,6 +112,6 @@ jobs:
         shell: bash
         run: |
           xqua task ls --json
-          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1 cas.rename os error 5 race (InTacht/xqua#85); revisit: remove --jobs 1 once fixed.
+          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1/0.4.2 cas.rename os error 5 race (InTacht/xqua#85, fixed in #89 after 0.4.2); revisit: remove --jobs 1 when xqua v0.5.0 ships.
           xqua fetch --jobs 1 --json
           xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json

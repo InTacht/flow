@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 4, 0);
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 4, 2);
 
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(|token| {
@@ -31,7 +31,7 @@ fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// Whether `xqua` (`>= 0.4.0`) is installed on `PATH` and not overridden by
+/// Whether `xqua` (`>= 0.4.2`) is installed on `PATH` and not overridden by
 /// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
@@ -123,9 +123,9 @@ mod tests {
 
     #[test]
     fn parses_xqua_version_for_xtask_availability() {
-        assert_eq!(parse_xqua_version("xqua 0.4.0\n"), Some((0, 4, 0)));
-        assert!(parse_xqua_version("xqua 0.3.3").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.4.0").unwrap() >= MIN_XQUA_VERSION);
+        assert_eq!(parse_xqua_version("xqua 0.4.2\n"), Some((0, 4, 2)));
+        assert!(parse_xqua_version("xqua 0.4.1").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.4.2").unwrap() >= MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua v0.5.0-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 

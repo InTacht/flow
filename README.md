@@ -4,7 +4,7 @@
 [![Website](https://img.shields.io/badge/website-flow.xqua.dev-blue)](https://flow.xqua.dev)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Flow is an open-source, ultra-fast cross-platform application framework backed by Rust, TypeScript, and the [xqua](https://xqua.dev) toolchain: build standalone or embeddable native apps for iOS, Android, macOS, Windows, Linux, GPUI, terminal, and web from one codebase. This repository holds the engine, the `flow` CLI, the themed UI kit, the examples, the docs content, and the [flow.xqua.dev](https://flow.xqua.dev) site.
+Flow is a cross-platform application framework backed by Rust, TypeScript, and the [xqua](https://xqua.dev) toolchain: build standalone or embeddable native apps for iOS, Android, macOS, Windows, Linux, GPUI, terminal, and web from one codebase. This repository holds the engine, the `flow` CLI, the themed UI kit, the examples, the docs content, and the [flow.xqua.dev](https://flow.xqua.dev) site.
 
 The engine is Flow's own code in this repository (`crates/`, the root Cargo workspace): a Rust runtime, reactive graph, layout, and native renderers per platform, with app screens in TSX run on QuickJS (or written in Rust). The framework overview is [docs/engine.md](docs/engine.md). Screens are Flow engine UI, not React.
 
@@ -49,7 +49,8 @@ The scripts download the archive for the machine from the latest GitHub Release 
 | `examples/` | The example apps: `play` (the full multi-platform showcase), `starter` (the quickstart reference app), `counter`, and `tasks`. |
 | `website/` | The flow.xqua.dev static site (Cloudflare Workers static assets) and the generated `theme.css`. |
 | `scripts/` | `release.sh` (called by the Makefile), `sync-theme.ps1`, and `install/` (the installers the release publishes). |
-| `.github/workflows/` | `ci.yml` (format, clippy, tests, platform checks) and `release.yml` (archives, checksums, attestations, GitHub Release). |
+| `.github/workflows/` | `ci.yml` (format, clippy, tests, platform checks), `release.yml` (archives, checksums, attestations, GitHub Release), and `website.yml` (Cloudflare Workers deploy for `flow.xqua.dev`). |
+| `xqua.toml` | Workspace gates, protected scopes, and typed maintainer tasks (`site-build`, `verify`, example checks). |
 | `docs/` | Design notes. `native-hosts.md`: the iOS and Android host projects (`flow native`). `ota-and-trust.md`: the OTA and signed-package contract. |
 
 ## Maintainer
@@ -68,22 +69,22 @@ make release         # bump, tag, and build archives in dist/ (no upload)
 
 `make release` and `make cli` stage the five archives, `SHA256SUMS`, and the installers in `dist/release/`; they need macOS for the cross-builds. They do not upload. Publishing is the release workflow's job: pushing a `v*` tag builds the same archives on GitHub-hosted runners, attests them, writes `SHA256SUMS`, and creates the GitHub Release with the archives and the two installers attached. No hosting credentials live in this repository. `make artifacts` stages the engine embed binaries (`FlowEngine.xcframework`, `flow.aar`) in `dist/engine/` for local host work; releases do not upload them yet.
 
-The flow.xqua.dev site is built with `website/build.sh` and deployed by a maintainer with `wrangler`; CI does not deploy it.
+The flow.xqua.dev site is built with `website/build.sh` (`xqua task run site-build`) and deployed to Cloudflare Workers on `main` via `.github/workflows/website.yml`.
 
 ## Quickstart (this repo)
 
-Install Rust (rustup), then once:
+Install Rust (rustup) and [xqua](https://xqua.dev), then build the CLI from the checkout:
 
 ```sh
-cargo install --path crates/flow-command
+xqua fetch
+xqua build -p flow-command --bin flow
 ```
 
-That puts a real `flow` binary on PATH, on every OS. Then:
+Then run directly or via `./target/debug/flow`:
 
 ```sh
-flow run                  # run examples/starter
-flow check examples/starter
-flow test examples/starter
+xqua exec --sandbox off -p flow-command --bin flow -- run examples/starter
+xqua task run verify
 ```
 
 `flow run` needs Rust, LLVM/libclang, and the platform C++ toolchain. `--release` builds optimized.

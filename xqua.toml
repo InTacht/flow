@@ -1,10 +1,13 @@
-# Workspace declaration for InTacht/flow on xqua (v0.4.0 schema).
-# ceiling: add [build] read_patch = "auto" and [gates.signing] once xqua v0.4.1 ships.
+# Workspace declaration for InTacht/flow on xqua (v0.4.2 schema).
+# ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
 
 [workspace]
 schema = 1
 name = "flow"
 members = []
+
+[build]
+read_patch = "auto"
 
 [sessions]
 landing = "gated"
@@ -263,6 +266,7 @@ outputs = [
 cache = true
 sandbox = "auto"
 network = false
+read_patch = "auto"
 
 [[tasks]]
 name = "site-deploy"

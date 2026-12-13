@@ -4,7 +4,7 @@ Repo law for this tree. Zero em dashes. Opened alone, `Repo: .` or a missing Rep
 
 ## Role
 
-Flow is a standalone app framework backed by Rust and TypeScript (iOS, Android, web, macOS, Linux, Windows, GPUI, and the terminal from one codebase): engine, CLI, SDK, examples, and the flow.xqua.dev site. Releases are GitHub Releases of this repository; there is no package registry. The site is deployed by a maintainer, not by CI.
+Flow is a standalone app framework backed by Rust and TypeScript (iOS, Android, web, macOS, Linux, Windows, GPUI, and the terminal from one codebase): engine, CLI, SDK, examples, and the flow.xqua.dev site. Releases are GitHub Releases of this repository; there is no package registry. `website.yml` deploys the static site to Cloudflare Workers on `main`.
 
 ## Canon
 
@@ -24,7 +24,7 @@ Eight run targets, one platform crate each: `flow-platform-ios` (iOS), `flow-pla
 
 ## Layout
 
-`crates/flow-command` (the `flow` command, one binary: build, run, check, test, package, publish, `upgrade`, and `flow native` with the iOS and Android host templates in `templates/native/`; also the Windows `agent` shim), `crates/flow-*` (the engine: runtime, platforms, hosts, and the `flow-engine` runtime; `crates/gpui` is its own workspace), `packages/ui` (`@intacht/flow-ui`), `examples/` (`play`: the full multi-platform showcase app; `starter`: the quickstart reference app; `counter` and `tasks`), `website/` (the flow.xqua.dev static site, with the generated `theme.css`), `scripts/` (`release.sh`, `install/`), `docs/` (`native-hosts.md`: the iOS and Android host projects; `ota-and-trust.md`: the OTA and trust contract; `dev/`: maintainer docs), `.github/workflows/` (`ci.yml`, `release.yml`).
+`crates/flow-command` (the `flow` command, one binary: build, run, check, test, package, publish, `upgrade`, and `flow native` with the iOS and Android host templates in `templates/native/`; also the Windows `agent` shim), `crates/flow-*` (the engine: runtime, platforms, hosts, and the `flow-engine` runtime; `crates/gpui` is its own workspace), `packages/ui` (`@intacht/flow-ui`), `examples/` (`play`: the full multi-platform showcase app; `starter`: the quickstart reference app; `counter` and `tasks`), `website/` (the flow.xqua.dev static site, with the generated `theme.css`), `scripts/` (`release.sh`, `install/`), `docs/` (`native-hosts.md`: the iOS and Android host projects; `ota-and-trust.md`: the OTA and trust contract; `dev/`: maintainer docs), `xqua.toml`, `.github/workflows/` (`ci.yml`, `release.yml`, `website.yml`).
 
 ## Boundaries
 
@@ -32,4 +32,4 @@ Do not stand up a hosted control plane in this repo. The public releases are Git
 
 ## Build
 
-Maintainer loop: `make dev`, `make test`. CLI check: `cargo check -p flow-command --message-format=short`, and `cargo test -p flow-command`. End users install from the GitHub Releases of `InTacht/flow` and never run the Makefile; later upgrades are `flow upgrade`.
+Maintainer loop: `make dev`, `make test`, `xqua task run verify`. CLI check: `xqua check -p flow-command --json` and `xqua test -p flow-command --json`. End users install from the GitHub Releases of `InTacht/flow` and never run the Makefile; later upgrades are `flow upgrade`.

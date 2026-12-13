@@ -11,9 +11,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
-- The engine in the root Cargo workspace, with `@intacht/flow` and `@intacht/flow/*` imports and the `@intacht/flow-ui` component kit.
-- The `flow` CLI, one binary, with `flow native` and the iOS and Android host projects.
+- The engine in the root Cargo workspace (`xqua.toml`), with `@intacht/flow` and `@intacht/flow/*` imports and the `@intacht/flow-ui` component kit.
+- The `flow` CLI, one binary, with managed `xqua` toolchain discovery/bootstrap, `flow upgrade`, `flow update`, `flow update-manifest`, and `flow native` iOS and Android host projects.
 - Signed OTA packages (`.fpkg`) and the updater, with a trial run and rollback in each host.
-- The example apps `starter`, `counter`, and `tasks`.
-- The flow.xqua.dev static site.
+- The showcase app (`examples/play`) plus the `starter`, `counter`, and `tasks` example apps.
+- Five-platform release archives (`linux-x86_64`, `linux-arm64`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`) with `SHA256SUMS`, build provenance attestations, and `install.sh` / `install.ps1`.
+- The `flow.xqua.dev` static site on Cloudflare Workers (`website.yml`) and 4-job cross-platform CI (`ci.yml`).
 - Engine crates under `crates/`, with one `Cargo.lock` and one `rust-toolchain.toml` (`crates/gpui` stays a workspace of its own), documentation in `docs/` and `docs/dev/`, and third-party attribution in `THIRD_PARTY_NOTICES.md`.

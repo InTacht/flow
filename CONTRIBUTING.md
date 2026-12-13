@@ -271,17 +271,29 @@ entries, then squash merges it. A failing check removes the entry; fix the failu
 Run these before opening a pull request (the full list is in [Development commands](docs/dev/commands.md)):
 
 ```sh
-cargo test --workspace
-cargo +nightly fmt --all
-cargo clippy --workspace --all-targets
-cargo clippy -p flow-platform-ios -p flow-ios-host -p flow-ios-app --target aarch64-apple-ios-macabi --features flow-platform-ios/embed,flow-platform-ios/dev
+xqua lock --check
+xqua fmt --toolchain nightly --all --check
+xqua clippy -p flow-kernel -p flow-js -p flow-engine -p flow-command \
+  -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask \
+  -p flow-i18n -p flow-updater -p flow-macros -p flow-testing -p flow-platform-tui
+xqua test -p flow-kernel -p flow-js -p flow-engine -p flow-command \
+  -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask \
+  -p flow-i18n -p flow-updater -p flow-macros -p flow-testing -p flow-platform-tui
+xqua task run verify
+xqua check -p flow-platform-linux -p flow-linux-host -p flow-linux-app      # on Linux
+xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app      # on macOS
+xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app # on Windows
+```
+
+Cross-target Cargo fallback ceilings (until `xqua` `v0.5.0`/`v0.5.1` adds cross-linkers and `--manifest-path` / external path deps):
+
+```sh
+xqua clippy --via cargo -p flow-platform-ios -p flow-ios-host -p flow-ios-app --target aarch64-apple-ios-macabi --features flow-platform-ios/embed,flow-platform-ios/dev
 cargo xtask clippy-android
-cargo clippy -p flow-platform-linux -p flow-linux-host -p flow-linux-app --all-targets   # on Linux
-cargo clippy -p flow-platform-windows -p flow-windows-host -p flow-windows-app --all-targets   # on Windows
 ```
 
 `flow-platform-ios` and `flow-platform-android` are empty crates on a macOS host, and the Linux and Windows crates are
-empty off their systems, so platform code is only checked by the platform-specific clippy runs above.
+empty off their systems, so platform code is checked by the host-specific runs above.
 
 ### Run the examples
 
@@ -304,7 +316,7 @@ iOS simulator shows what a phone shows.
 `flow run` itself works too; in a checkout it builds the host it needs first:
 
 ```sh
-cargo build -p flow-command
+xqua build -p flow-command --bin flow
 ./target/debug/flow run examples/play                    # AppKit window (the default on macOS)
 ./target/debug/flow run examples/play --target ios       # iOS simulator
 ./target/debug/flow run examples/play --target android   # emulator or device
@@ -332,9 +344,9 @@ baselines when they move.
 
 ```sh
 ./target/debug/flow test examples/counter/App.tsx --trace
-cargo build --release -p flow-command
+xqua build --release -p flow-command --bin flow
 echo 'await app.scroll("id:photos", 3000)' | ./target/release/flow test examples/play/Bench.tsx --trace
-cargo test --release -p flow-engine --test list_bench -- --ignored --nocapture
+xqua test --release -p flow-engine --test list_bench -- --ignored --nocapture
 ```
 
 Single-frame timings depend on the CPU's clock state; judge optimizations by the back-to-back and flushed-cache

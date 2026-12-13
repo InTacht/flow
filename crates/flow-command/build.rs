@@ -4,19 +4,91 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+fn is_sha40(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn resolve_git_dir(root: &Path) -> Option<PathBuf> {
+    let dot_git = root.join(".git");
+    if dot_git.is_dir() {
+        return Some(dot_git);
+    }
+    if dot_git.is_file() {
+        let text = fs::read_to_string(&dot_git).ok()?;
+        let rel = text.trim().strip_prefix("gitdir:")?.trim();
+        let path = Path::new(rel);
+        return Some(if path.is_relative() {
+            root.join(path)
+        } else {
+            path.to_path_buf()
+        });
+    }
+    None
+}
+
+fn resolve_common_dir(git_dir: &Path) -> PathBuf {
+    let commondir = git_dir.join("commondir");
+    if let Ok(text) = fs::read_to_string(&commondir) {
+        let rel = text.trim();
+        if !rel.is_empty() {
+            let path = Path::new(rel);
+            return if path.is_relative() {
+                git_dir.join(path)
+            } else {
+                path.to_path_buf()
+            };
+        }
+    }
+    git_dir.to_path_buf()
+}
+
+fn resolve_git_head(root: &Path) -> Option<String> {
+    let git_dir = resolve_git_dir(root)?;
+    let common_dir = resolve_common_dir(&git_dir);
+    let head_path = git_dir.join("HEAD");
+    if head_path.exists() {
+        println!("cargo:rerun-if-changed={}", head_path.display());
+    }
+    let head = fs::read_to_string(&head_path).ok()?;
+    let head = head.trim();
+    if is_sha40(head) {
+        return Some(head.to_owned());
+    }
+    let ref_name = head.strip_prefix("ref:")?.trim();
+    let loose = [git_dir.join(ref_name), common_dir.join(ref_name)]
+        .into_iter()
+        .find(|p| p.is_file());
+    if let Some(loose_path) = loose {
+        println!("cargo:rerun-if-changed={}", loose_path.display());
+        let sha = fs::read_to_string(&loose_path).ok()?;
+        let sha = sha.trim();
+        return is_sha40(sha).then(|| sha.to_owned());
+    }
+    let refs_dir = common_dir.join("refs");
+    if refs_dir.exists() {
+        println!("cargo:rerun-if-changed={}", refs_dir.display());
+    }
+    let packed = common_dir.join("packed-refs");
+    if packed.exists() {
+        println!("cargo:rerun-if-changed={}", packed.display());
+        let contents = fs::read_to_string(&packed).ok()?;
+        for line in contents.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+                continue;
+            }
+            let mut parts = line.split_whitespace();
+            if let (Some(sha), Some(name)) = (parts.next(), parts.next())
+                && name == ref_name
+                && is_sha40(sha)
+            {
+                return Some(sha.to_owned());
+            }
+        }
+    }
+    None
 }
 
 fn short_sha(value: &str) -> Option<String> {
@@ -70,18 +142,9 @@ fn main() {
     let checkout = root.is_some_and(|root| {
         root.join(".git").exists() && root.join("crates/flow-command") == manifest
     });
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
     let full = if checkout {
-        // Packed branches acquire a loose ref on the next commit. Watch
-        // the refs directory too, so creating that file refreshes the SHA.
-        for name in ["HEAD", "refs", "packed-refs"] {
-            if let Some(path) = git(&manifest, &["rev-parse", "--git-path", name]) {
-                let path = manifest.join(path);
-                if path.exists() {
-                    println!("cargo:rerun-if-changed={}", path.display());
-                }
-            }
-        }
-        git(&manifest, &["rev-parse", "HEAD"])
+        resolve_git_head(root.expect("checked root"))
     } else {
         let vcs = manifest.join(".cargo_vcs_info.json");
         if vcs.exists() {
@@ -91,8 +154,9 @@ fn main() {
             .ok()
             .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
             .and_then(|data| data["git"]["sha1"].as_str().map(str::to_owned))
-    };
-    let full = full.filter(|sha| sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+    .filter(|sha| is_sha40(sha))
+    .or_else(|| env::var("GITHUB_SHA").ok().filter(|sha| is_sha40(sha)));
     let revision = full
         .as_deref()
         .and_then(short_sha)
