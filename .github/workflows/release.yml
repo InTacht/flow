@@ -7,8 +7,14 @@ on:
     inputs:
       tag:
         description: "Release tag to publish (vX.Y.Z, matching the crate version)"
-        required: true
+        required: false
+        default: "v0.1.0"
         type: string
+      dry_run:
+        description: "Build, package, and verify all 5 host archives without publishing a GitHub Release"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -159,11 +165,49 @@ jobs:
             cat "${name}.sha256" >> SHA256SUMS
           done
           cat SHA256SUMS
+      - name: Verify packaged archives and installer
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          for archive in \
+            dist/flow-linux-x86_64.tar.gz \
+            dist/flow-linux-arm64.tar.gz \
+            dist/flow-macos-arm64.tar.gz \
+            dist/flow-macos-x86_64.tar.gz \
+            dist/flow-windows-x86_64.zip; do
+            test -f "$archive"
+          done
+          test "$(wc -l < dist/SHA256SUMS)" -eq 5
+          ls -lh dist/
+          for archive in dist/*.tar.gz; do
+            echo "=== $archive ==="
+            tar -tzf "$archive"
+          done
+          echo "=== dist/flow-windows-x86_64.zip ==="
+          unzip -l dist/flow-windows-x86_64.zip
+
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          ver="${TAG#v}"
+          rel="$tmp/releases/download/v$ver"
+          mkdir -p "$rel"
+          cp dist/SHA256SUMS dist/flow-linux-x86_64.tar.gz "$rel/"
+          FLOW_RELEASES_URL="file://$tmp/releases" \
+            FLOW_VERSION="$TAG" \
+            FLOW_HOME="$tmp/home" \
+            FLOW_INSTALL_DIR="$tmp/bin" \
+            sh scripts/install/install.sh
+          "$tmp/bin/flow" --version
+          test -x "$tmp/home/runtime/linux/flow-linux-host"
+          test -x "$tmp/home/runtime/linux/flow-linux-app"
       - name: Attest the archives
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: "dist/*.tar.gz,dist/*.zip"
       - name: Create the release
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
