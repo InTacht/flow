@@ -26,6 +26,7 @@ jobs:
   build:
     name: Build ${{ matrix.host }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
@@ -85,16 +86,21 @@ jobs:
           version: latest
       - name: Fetch dependencies
         shell: bash
-        run: xqua fetch --json
+        run: |
+          # ceiling: serialize Windows xqua fetch to avoid pre-v0.4.1 state/roots.lock contention; revisit: remove --jobs 1 when xqua v0.4.1 ships.
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            xqua fetch --jobs 1 --json
+          else
+            xqua fetch --json
+          fi
       - name: Build CLI and platform runtime
         shell: bash
         run: |
           set -euo pipefail
-          pkgs=(-p flow-command)
+          xqua build --release -p flow-command --target "${{ matrix.triple }}" --json
           for pkg in ${{ matrix.runtime_pkgs }}; do
-            pkgs+=(-p "$pkg")
+            xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json
           done
-          xqua build --release "${pkgs[@]}" --target "${{ matrix.triple }}" --json
       - name: Package the distribution archive
         shell: bash
         run: |
