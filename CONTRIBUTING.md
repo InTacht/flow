@@ -273,19 +273,31 @@ Run these before opening a pull request (the full list is in [Development comman
 ```sh
 xqua lock --check
 xqua fmt --toolchain nightly --all --check
-xqua clippy -p flow-kernel -p flow-js -p flow-engine -p flow-command \
-  -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask \
-  -p flow-i18n -p flow-updater -p flow-macros -p flow-testing -p flow-platform-tui
-xqua test -p flow-kernel -p flow-js -p flow-engine -p flow-command \
-  -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask \
-  -p flow-i18n -p flow-updater -p flow-macros -p flow-testing -p flow-platform-tui
+xqua lint --workspace \
+  --exclude flow-ios-app --exclude flow-ios-host \
+  --exclude flow-linux-app --exclude flow-linux-host \
+  --exclude flow-macos-app --exclude flow-macos-host \
+  --exclude flow-windows-app --exclude flow-windows-host \
+  --exclude flow-platform-android --exclude flow-platform-apple \
+  --exclude flow-platform-ios --exclude flow-platform-linux \
+  --exclude flow-platform-macos --exclude flow-platform-web \
+  --exclude flow-platform-windows
+xqua test --workspace \
+  --exclude flow-ios-app --exclude flow-ios-host \
+  --exclude flow-linux-app --exclude flow-linux-host \
+  --exclude flow-macos-app --exclude flow-macos-host \
+  --exclude flow-windows-app --exclude flow-windows-host \
+  --exclude flow-platform-android --exclude flow-platform-apple \
+  --exclude flow-platform-ios --exclude flow-platform-linux \
+  --exclude flow-platform-macos --exclude flow-platform-web \
+  --exclude flow-platform-windows
 xqua task run verify
 xqua check -p flow-platform-linux -p flow-linux-host -p flow-linux-app      # on Linux
 xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app      # on macOS
 xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app # on Windows
 ```
 
-Cross-target Cargo fallback ceilings (until `xqua` `v0.5.0`/`v0.5.1` adds cross-linkers and `--manifest-path` / external path deps):
+Cross-target Cargo fallback ceilings (until `xqua` `v0.5.1` adds cross-linkers, `wasm32` target-scoped rustflags, and `--target-dir` uplift):
 
 ```sh
 xqua clippy --via cargo -p flow-platform-ios -p flow-ios-host -p flow-ios-app --target aarch64-apple-ios-macabi --features flow-platform-ios/embed,flow-platform-ios/dev

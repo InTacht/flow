@@ -10,8 +10,8 @@
 //!    [`MIN_XQUA_VERSION`].
 //! 3. Otherwise Flow checks its managed binary under
 //!    `<FLOW_HOME>/toolchains/xqua/<PINNED_XQUA_VERSION>/xqua` (default
-//!    `~/.flow/toolchains/xqua/0.4.2/xqua` on Unix or
-//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.4.2\xqua.exe` on Windows) and, when
+//!    `~/.flow/toolchains/xqua/0.5.0/xqua` on Unix or
+//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.5.0\xqua.exe` on Windows) and, when
 //!    `auto_install` is requested and `FLOW_OFFLINE` is unset, lazily downloads
 //!    and SHA-256 verifies [`PINNED_XQUA_VERSION`] from GitHub Releases, sharing
 //!    the standard `~/.xqua` home cache.
@@ -34,8 +34,8 @@ use tar::Archive;
 use crate::{self_update, ui};
 
 const XQUA_REPO: &str = "InTacht/xqua";
-const PINNED_XQUA_VERSION: &str = "0.4.2";
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 4, 2);
+const PINNED_XQUA_VERSION: &str = "0.5.0";
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 5, 0);
 const MAX_XQUA_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024;
 
@@ -52,7 +52,7 @@ fn parse_semver_triplet(token: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Parses `major.minor.patch` from `xqua --version` output (for example
-/// `xqua 0.4.2`).
+/// `xqua 0.5.0`).
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(parse_semver_triplet)
 }
@@ -360,7 +360,7 @@ pub(crate) fn xtask_command(root: &Path, task_args: &[&str]) -> Command {
 
 /// Metadata command seam.
 ///
-/// ceiling: `xqua 0.4.2` has no `xqua metadata` subcommand; revisit when
+/// ceiling: `xqua 0.5.0` has no `xqua metadata` subcommand; revisit when
 /// `InTacht/xqua` ships `xqua metadata` (`v0.5.1`).
 pub(crate) fn cargo_metadata_command() -> Command {
     Command::new(cargo_bin())
@@ -368,9 +368,9 @@ pub(crate) fn cargo_metadata_command() -> Command {
 
 /// Fallback command seam for builds that require Cargo-specific overrides.
 ///
-/// ceiling: `xqua 0.4.2` lacks target-scoped `wasm32` rustflags + mixed
-/// `cdylib+rlib` LTO, `--target-dir`, and Android/iOS cross-linkers (`--manifest-path`
-/// / external path deps land in `v0.5.0`); revisit as `InTacht/xqua` ships `v0.5.0`/`v0.5.1`.
+/// ceiling: `xqua 0.5.0` lacks target-scoped `wasm32` rustflags + mixed
+/// `cdylib+rlib` LTO, `--target-dir` uplift, and Android/iOS cross-linkers;
+/// revisit as `InTacht/xqua` ships `v0.5.1`.
 pub(crate) fn cargo_fallback_command() -> Command {
     Command::new(cargo_bin())
 }
@@ -384,15 +384,15 @@ mod tests {
 
     #[test]
     fn parses_and_checks_xqua_versions() {
-        assert_eq!(parse_xqua_version("xqua 0.4.2\n"), Some((0, 4, 2)));
-        assert_eq!(parse_xqua_version("xqua v0.5.0-rc.1"), Some((0, 5, 0)));
+        assert_eq!(parse_xqua_version("xqua 0.5.0\n"), Some((0, 5, 0)));
+        assert_eq!(parse_xqua_version("xqua v0.5.1-rc.1"), Some((0, 5, 1)));
         assert_eq!(parse_xqua_version("cargo 1.97.0"), Some((1, 97, 0)));
         assert_eq!(parse_xqua_version("not a version"), None);
 
-        assert!(!version_meets_minimum((0, 4, 0)));
         assert!(!version_meets_minimum((0, 4, 1)));
-        assert!(version_meets_minimum((0, 4, 2)));
+        assert!(!version_meets_minimum((0, 4, 2)));
         assert!(version_meets_minimum((0, 5, 0)));
+        assert!(version_meets_minimum((0, 5, 1)));
         assert!(version_meets_minimum((1, 0, 0)));
     }
 
@@ -427,7 +427,7 @@ mod tests {
         );
         assert_eq!(
             custom,
-            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.4.2").join(xqua_bin_name()))
+            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.5.0").join(xqua_bin_name()))
         );
 
         let fallback = managed_xqua_path_with(
@@ -446,7 +446,7 @@ mod tests {
                 expected_root
                     .join("toolchains")
                     .join("xqua")
-                    .join("0.4.2")
+                    .join("0.5.0")
                     .join(xqua_bin_name())
             )
         );
@@ -458,7 +458,7 @@ mod tests {
         {
             let encoder = GzEncoder::new(&mut gz_buf, Compression::default());
             let mut tar = Builder::new(encoder);
-            let data = b"#!/bin/sh\necho xqua 0.4.2\n";
+            let data = b"#!/bin/sh\necho xqua 0.5.0\n";
             let mut header = Header::new_gnu();
             header.set_size(data.len() as u64);
             header.set_mode(0o644);
@@ -474,10 +474,10 @@ mod tests {
         let dest = dir
             .join("toolchains")
             .join("xqua")
-            .join("0.4.2")
+            .join("0.5.0")
             .join(xqua_bin_name());
         extract_xqua_from_tar_gz(&gz_buf, &dest).unwrap();
-        assert_eq!(fs::read(&dest).unwrap(), b"#!/bin/sh\necho xqua 0.4.2\n");
+        assert_eq!(fs::read(&dest).unwrap(), b"#!/bin/sh\necho xqua 0.5.0\n");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

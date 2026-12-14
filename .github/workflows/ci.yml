@@ -19,7 +19,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (xqua fmt, clippy, test, starter)
+    name: Linux (xqua fmt, lint, test, starter)
     runs-on: ubuntu-24.04
     steps:
       - name: Check out
@@ -39,27 +39,36 @@ jobs:
           xqua fetch --json
       - name: Format
         run: xqua fmt --toolchain "$RUST_NIGHTLY" --all --check --json
-      - name: Clippy
+      - name: Lint
         run: >-
-          xqua clippy
-          -p flow-kernel -p flow-js -p flow-engine -p flow-command
-          -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
-          -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
-          -p flow-platform-tui --read-patch require --json
+          xqua lint --workspace
+          --exclude flow-ios-app --exclude flow-ios-host
+          --exclude flow-linux-app --exclude flow-linux-host
+          --exclude flow-macos-app --exclude flow-macos-host
+          --exclude flow-windows-app --exclude flow-windows-host
+          --exclude flow-platform-android --exclude flow-platform-apple
+          --exclude flow-platform-ios --exclude flow-platform-linux
+          --exclude flow-platform-macos --exclude flow-platform-web
+          --exclude flow-platform-windows --read-patch require --json
       - name: Test
         run: >-
-          xqua test
-          -p flow-kernel -p flow-js -p flow-engine -p flow-command
-          -p flow-bundler -p flow-base -p flow-package -p flow-dev -p xtask
-          -p flow-i18n -p flow-updater -p flow-macros -p flow-testing
-          -p flow-platform-tui --read-patch require --json
+          xqua test --workspace
+          --exclude flow-ios-app --exclude flow-ios-host
+          --exclude flow-linux-app --exclude flow-linux-host
+          --exclude flow-macos-app --exclude flow-macos-host
+          --exclude flow-windows-app --exclude flow-windows-host
+          --exclude flow-platform-android --exclude flow-platform-apple
+          --exclude flow-platform-ios --exclude flow-platform-linux
+          --exclude flow-platform-macos --exclude flow-platform-web
+          --exclude flow-platform-windows --read-patch require --json
       - name: Starter, UI, and showcase check and headless test
         run: |
-          xqua exec --sandbox off -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
+          xqua exec -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
+          # ceiling: flow check caches and runs tsgo under ~/.cache/flow outside Landlock rw_paths; revisit: xqua Wave 4 adopted tsgo toolchain.
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/starter
-          xqua exec --sandbox off -p flow-command --bin flow -- test examples/starter
+          xqua exec -p flow-command --bin flow -- test examples/starter
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/play
-          xqua exec --sandbox off -p flow-command --bin flow -- test examples/play
+          xqua exec -p flow-command --bin flow -- test examples/play
       - name: Website build task
         run: xqua task run site-build --json
 
@@ -112,6 +121,5 @@ jobs:
         shell: bash
         run: |
           xqua task ls --json
-          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1/0.4.2 cas.rename os error 5 race (InTacht/xqua#85, fixed in #89 after 0.4.2); revisit: remove --jobs 1 when xqua v0.5.0 ships.
-          xqua fetch --jobs 1 --json
+          xqua fetch --json
           xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json

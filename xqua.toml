@@ -1,4 +1,4 @@
-# Workspace declaration for InTacht/flow on xqua (v0.4.2 schema).
+# Workspace declaration for InTacht/flow on xqua (v0.5.0 schema).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
 
 [workspace]
@@ -29,7 +29,7 @@ high_risk = [
 ]
 
 [gates]
-required = ["fmt", "clippy-linux", "test-linux", "play-tests"]
+required = ["fmt", "lint-linux", "test-linux", "play-tests"]
 
 [[gates.checks]]
 name = "fmt"
@@ -39,24 +39,26 @@ sandbox = "off"
 network = false
 
 [[gates.checks]]
-name = "clippy-linux"
+name = "lint-linux"
 argv = [
   "xqua",
-  "clippy",
-  "-p", "flow-kernel",
-  "-p", "flow-js",
-  "-p", "flow-engine",
-  "-p", "flow-command",
-  "-p", "flow-bundler",
-  "-p", "flow-base",
-  "-p", "flow-package",
-  "-p", "flow-dev",
-  "-p", "xtask",
-  "-p", "flow-i18n",
-  "-p", "flow-updater",
-  "-p", "flow-macros",
-  "-p", "flow-testing",
-  "-p", "flow-platform-tui",
+  "lint",
+  "--workspace",
+  "--exclude", "flow-ios-app",
+  "--exclude", "flow-ios-host",
+  "--exclude", "flow-linux-app",
+  "--exclude", "flow-linux-host",
+  "--exclude", "flow-macos-app",
+  "--exclude", "flow-macos-host",
+  "--exclude", "flow-windows-app",
+  "--exclude", "flow-windows-host",
+  "--exclude", "flow-platform-android",
+  "--exclude", "flow-platform-apple",
+  "--exclude", "flow-platform-ios",
+  "--exclude", "flow-platform-linux",
+  "--exclude", "flow-platform-macos",
+  "--exclude", "flow-platform-web",
+  "--exclude", "flow-platform-windows",
 ]
 sandbox = "auto"
 network = false
@@ -66,20 +68,22 @@ name = "test-linux"
 argv = [
   "xqua",
   "test",
-  "-p", "flow-kernel",
-  "-p", "flow-js",
-  "-p", "flow-engine",
-  "-p", "flow-command",
-  "-p", "flow-bundler",
-  "-p", "flow-base",
-  "-p", "flow-package",
-  "-p", "flow-dev",
-  "-p", "xtask",
-  "-p", "flow-i18n",
-  "-p", "flow-updater",
-  "-p", "flow-macros",
-  "-p", "flow-testing",
-  "-p", "flow-platform-tui",
+  "--workspace",
+  "--exclude", "flow-ios-app",
+  "--exclude", "flow-ios-host",
+  "--exclude", "flow-linux-app",
+  "--exclude", "flow-linux-host",
+  "--exclude", "flow-macos-app",
+  "--exclude", "flow-macos-host",
+  "--exclude", "flow-windows-app",
+  "--exclude", "flow-windows-host",
+  "--exclude", "flow-platform-android",
+  "--exclude", "flow-platform-apple",
+  "--exclude", "flow-platform-ios",
+  "--exclude", "flow-platform-linux",
+  "--exclude", "flow-platform-macos",
+  "--exclude", "flow-platform-web",
+  "--exclude", "flow-platform-windows",
 ]
 sandbox = "auto"
 network = false
@@ -89,7 +93,6 @@ name = "play-tests"
 argv = [
   "xqua",
   "exec",
-  "--sandbox", "off",
   "-p", "flow-command",
   "--bin", "flow",
   "--",
@@ -118,7 +121,6 @@ depends_on = ["build-cli"]
 argv = [
   "xqua",
   "exec",
-  "--sandbox", "off",
   "-p", "flow-command",
   "--bin", "flow",
   "--",
@@ -136,6 +138,7 @@ network = false
 name = "example-starter-check"
 description = "Typecheck examples/starter (also typechecks packages/ui/src)"
 depends_on = ["build-cli"]
+# ceiling: flow check caches and runs tsgo under ~/.cache/flow outside Landlock rw_paths; revisit: xqua Wave 4 adopted tsgo toolchain.
 argv = [
   "xqua",
   "exec",
@@ -160,7 +163,6 @@ depends_on = ["build-cli"]
 argv = [
   "xqua",
   "exec",
-  "--sandbox", "off",
   "-p", "flow-command",
   "--bin", "flow",
   "--",
@@ -178,6 +180,7 @@ network = false
 name = "example-play-check"
 description = "Typecheck examples/play showcase app"
 depends_on = ["example-starter-check"]
+# ceiling: flow check caches and runs tsgo under ~/.cache/flow outside Landlock rw_paths; revisit: xqua Wave 4 adopted tsgo toolchain.
 argv = [
   "xqua",
   "exec",
@@ -202,7 +205,6 @@ depends_on = ["build-cli"]
 argv = [
   "xqua",
   "exec",
-  "--sandbox", "off",
   "-p", "flow-command",
   "--bin", "flow",
   "--",
@@ -218,24 +220,26 @@ network = false
 
 [[tasks]]
 name = "test-linux"
-description = "Run all Linux-eligible Rust workspace crate test suites"
+description = "Run all 16 Linux-eligible Rust workspace crate test suites"
 argv = [
   "xqua",
   "test",
-  "-p", "flow-kernel",
-  "-p", "flow-js",
-  "-p", "flow-engine",
-  "-p", "flow-command",
-  "-p", "flow-bundler",
-  "-p", "flow-base",
-  "-p", "flow-package",
-  "-p", "flow-dev",
-  "-p", "xtask",
-  "-p", "flow-i18n",
-  "-p", "flow-updater",
-  "-p", "flow-macros",
-  "-p", "flow-testing",
-  "-p", "flow-platform-tui",
+  "--workspace",
+  "--exclude", "flow-ios-app",
+  "--exclude", "flow-ios-host",
+  "--exclude", "flow-linux-app",
+  "--exclude", "flow-linux-host",
+  "--exclude", "flow-macos-app",
+  "--exclude", "flow-macos-host",
+  "--exclude", "flow-windows-app",
+  "--exclude", "flow-windows-host",
+  "--exclude", "flow-platform-android",
+  "--exclude", "flow-platform-apple",
+  "--exclude", "flow-platform-ios",
+  "--exclude", "flow-platform-linux",
+  "--exclude", "flow-platform-macos",
+  "--exclude", "flow-platform-web",
+  "--exclude", "flow-platform-windows",
 ]
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
 outputs = []

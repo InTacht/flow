@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 4, 2);
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 5, 0);
 
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(|token| {
@@ -31,7 +31,7 @@ fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// Whether `xqua` (`>= 0.4.2`) is installed on `PATH` and not overridden by
+/// Whether `xqua` (`>= 0.5.0`) is installed on `PATH` and not overridden by
 /// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
@@ -73,10 +73,9 @@ pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
 /// `rustc` and `clippy` too), before any `--` that hands the rest on.
 ///
 /// ceiling: `dist.rs`, `web.rs`, `compat.rs`, `android.rs`, and `ios.rs` keep
-/// this Cargo fallback seam until `xqua v0.5.0`/`v0.5.1` adds `--manifest-path`
-/// and external path deps (`crates/gpui`), target-scoped `wasm32` rustflags +
-/// mixed `cdylib+rlib` LTO, `--target-dir`, Android NDK / iOS cross-linkers, and
-/// `rustc --crate-type staticlib`.
+/// this Cargo fallback seam until `xqua v0.5.1` adds target-scoped `wasm32`
+/// rustflags + mixed `cdylib+rlib` LTO, `--target-dir` uplift, Android NDK / iOS
+/// cross-linkers, and `rustc --crate-type staticlib`.
 pub(crate) fn command(subcommand: &str) -> Command {
     let mut cmd = unlocked(subcommand);
     cmd.arg("--locked");
@@ -88,8 +87,8 @@ pub(crate) fn command(subcommand: &str) -> Command {
 /// developer edits a manifest) and flow-compat's run on a copy of this
 /// workspace's lock, which lacks flow-compat's own packages.
 ///
-/// ceiling: retained for `cargo metadata` and `--target-dir` fallback paths
-/// until `xqua v0.5.1` adds native metadata and target-dir support.
+/// ceiling: retained for `cargo metadata` and `--target-dir` uplift fallback
+/// paths until `xqua v0.5.1` adds native metadata and target-dir support.
 pub(crate) fn unlocked(subcommand: &str) -> Command {
     let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.arg(subcommand);
@@ -123,10 +122,10 @@ mod tests {
 
     #[test]
     fn parses_xqua_version_for_xtask_availability() {
-        assert_eq!(parse_xqua_version("xqua 0.4.2\n"), Some((0, 4, 2)));
-        assert!(parse_xqua_version("xqua 0.4.1").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.4.2").unwrap() >= MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua v0.5.0-dev").unwrap() >= MIN_XQUA_VERSION);
+        assert_eq!(parse_xqua_version("xqua 0.5.0\n"), Some((0, 5, 0)));
+        assert!(parse_xqua_version("xqua 0.4.2").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.5.0").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua v0.5.1-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 
     #[test]

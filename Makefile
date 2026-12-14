@@ -24,7 +24,6 @@ artifacts:
 verify:
 	xqua task run verify
 
-# ceiling: xqua 0.4.0 lacks --exclude for multi-OS --workspace, revisit: xqua v0.5.0.
 test:
 	@os=$$(uname -s); \
 	if [ "$$os" = "Darwin" ]; then \

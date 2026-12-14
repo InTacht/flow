@@ -86,39 +86,65 @@ jobs:
           version: latest
       - name: Fetch dependencies
         shell: bash
-        run: |
-          # ceiling: serialize Windows xqua fetch to avoid xqua 0.4.1/0.4.2 cas.rename os error 5 race (InTacht/xqua#85, fixed in #89 after 0.4.2); revisit: remove --jobs 1 when xqua v0.5.0 ships.
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            xqua fetch --jobs 1 --json
-          else
-            xqua fetch --json
-          fi
+        run: xqua fetch --json
       - name: Build CLI and platform runtime
         shell: bash
         run: |
           set -euo pipefail
-          xqua build --release -p flow-command --target "${{ matrix.triple }}" --json
+          mkdir -p dist
+          manifest="dist/build-artifacts-${{ matrix.host }}.jsonl"
+          rm -f "$manifest"
+          xqua build --release -p flow-command --target "${{ matrix.triple }}" --json >> "$manifest"
           for pkg in ${{ matrix.runtime_pkgs }}; do
-            xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json
+            xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json >> "$manifest"
           done
       - name: Package the distribution archive
         shell: bash
         run: |
           set -euo pipefail
+          stage="dist/stage-${{ matrix.host }}/flow"
+          rm -rf "dist/stage-${{ matrix.host }}"
+          mkdir -p "$stage/bin" "$stage/runtime/${{ matrix.runtime_dir }}"
           built="target/${{ matrix.triple }}/release"
           if [ ! -f "$built/flow${{ matrix.ext }}" ] && [ -f "target/release/flow${{ matrix.ext }}" ]; then
             built="target/release"
           fi
-          stage="dist/stage-${{ matrix.host }}/flow"
-          rm -rf "dist/stage-${{ matrix.host }}"
-          mkdir -p "$stage/bin" "$stage/runtime/${{ matrix.runtime_dir }}"
-          cp "$built/flow${{ matrix.ext }}" "$stage/bin/flow${{ matrix.ext }}"
-          if [ -f "$built/agent${{ matrix.ext }}" ]; then
-            cp "$built/agent${{ matrix.ext }}" "$stage/bin/agent${{ matrix.ext }}"
-          fi
-          for pkg in ${{ matrix.runtime_pkgs }}; do
-            cp "$built/${pkg}${{ matrix.ext }}" "$stage/runtime/${{ matrix.runtime_dir }}/${pkg}${{ matrix.ext }}"
-          done
+          py=$(command -v python3 || command -v python)
+          "$py" - "dist/build-artifacts-${{ matrix.host }}.jsonl" "$stage" "${{ matrix.runtime_dir }}" "${{ matrix.ext }}" "$built" "${{ matrix.runtime_pkgs }}" <<'PY'
+          import json, os, shutil, sys
+
+          manifest, stage_dir, runtime_dir, ext, built_fallback, runtime_pkgs = sys.argv[1:7]
+          bins = {}
+          with open(manifest, "r", encoding="utf-8") as f:
+              for line in f:
+                  line = line.strip()
+                  if not line:
+                      continue
+                  doc = json.loads(line)
+                  for art in doc.get("data", {}).get("artifacts", []):
+                      if art.get("kind") == "bin":
+                          bins[art["name"]] = art["path"]
+
+          def pick(name):
+              p = bins.get(name)
+              if p and os.path.isfile(p):
+                  return p
+              fb = os.path.join(built_fallback, name + ext)
+              return fb if os.path.isfile(fb) else None
+
+          flow_src = pick("flow")
+          if not flow_src:
+              raise SystemExit("missing uplifted flow binary")
+          shutil.copy2(flow_src, os.path.join(stage_dir, "bin", "flow" + ext))
+          agent_src = pick("agent")
+          if agent_src:
+              shutil.copy2(agent_src, os.path.join(stage_dir, "bin", "agent" + ext))
+          for pkg in runtime_pkgs.split():
+              src = pick(pkg)
+              if not src:
+                  raise SystemExit(f"missing uplifted runtime binary: {pkg}")
+              shutil.copy2(src, os.path.join(stage_dir, "runtime", runtime_dir, pkg + ext))
+          PY
           archive="dist/flow-${{ matrix.host }}.${{ matrix.archive_ext }}"
           if [ "${{ matrix.archive_ext }}" = "zip" ]; then
             (cd "dist/stage-${{ matrix.host }}" && 7z a -tzip "../../$archive" flow)
