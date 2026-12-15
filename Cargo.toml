@@ -39,7 +39,7 @@ exclude = ["crates/gpui"]
 default-members = ["crates/xtask"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.97"
 authors = ["InTacht Labs <https://intacht.com>"]
@@ -67,26 +67,26 @@ unicode-width = "0.2.2"
 vte = { version = "0.15", default-features = false }
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
-flow-kernel = { version = "0.1.0", path = "crates/flow-kernel" }
-flow-package = { version = "0.1.0", path = "crates/flow-package" }
-flow-i18n = { version = "0.1.0", path = "crates/flow-i18n" }
-flow-updater = { version = "0.1.0", path = "crates/flow-updater" }
+flow-kernel = { version = "0.1.1", path = "crates/flow-kernel" }
+flow-package = { version = "0.1.1", path = "crates/flow-package" }
+flow-i18n = { version = "0.1.1", path = "crates/flow-i18n" }
+flow-updater = { version = "0.1.1", path = "crates/flow-updater" }
 # Without `highlight`: the platforms turn it on, the CLI and the bundler leave it off.
-flow-base = { version = "0.1.0", path = "crates/flow-base", default-features = false }
-flow-macros = { version = "0.1.0", path = "crates/flow-macros" }
+flow-base = { version = "0.1.1", path = "crates/flow-base", default-features = false }
+flow-macros = { version = "0.1.1", path = "crates/flow-macros" }
 # Without `zlib` and `crypto`: what enables the VM picks them (`flow-engine`'s `js`, the web runtime).
-flow-js = { version = "0.1.0", path = "crates/flow-js", default-features = false }
-flow-engine = { version = "0.1.0", path = "crates/flow-engine", default-features = false }
-flow-bundler = { version = "0.1.0", path = "crates/flow-bundler", default-features = false }
-flow-platform-ios = { version = "0.1.0", path = "crates/flow-platform-ios", default-features = false }
-flow-platform-android = { version = "0.1.0", path = "crates/flow-platform-android", default-features = false }
-flow-platform-linux = { version = "0.1.0", path = "crates/flow-platform-linux", default-features = false }
-flow-platform-apple = { version = "0.1.0", path = "crates/flow-platform-apple" }
-flow-platform-macos = { version = "0.1.0", path = "crates/flow-platform-macos", default-features = false }
-flow-platform-windows = { version = "0.1.0", path = "crates/flow-platform-windows", default-features = false }
-flow-platform-tui = { version = "0.1.0", path = "crates/flow-platform-tui", default-features = false }
-flow-dev = { version = "0.1.0", path = "crates/flow-dev" }
-flow-testing = { version = "0.1.0", path = "crates/flow-testing", default-features = false }
+flow-js = { version = "0.1.1", path = "crates/flow-js", default-features = false }
+flow-engine = { version = "0.1.1", path = "crates/flow-engine", default-features = false }
+flow-bundler = { version = "0.1.1", path = "crates/flow-bundler", default-features = false }
+flow-platform-ios = { version = "0.1.1", path = "crates/flow-platform-ios", default-features = false }
+flow-platform-android = { version = "0.1.1", path = "crates/flow-platform-android", default-features = false }
+flow-platform-linux = { version = "0.1.1", path = "crates/flow-platform-linux", default-features = false }
+flow-platform-apple = { version = "0.1.1", path = "crates/flow-platform-apple" }
+flow-platform-macos = { version = "0.1.1", path = "crates/flow-platform-macos", default-features = false }
+flow-platform-windows = { version = "0.1.1", path = "crates/flow-platform-windows", default-features = false }
+flow-platform-tui = { version = "0.1.1", path = "crates/flow-platform-tui", default-features = false }
+flow-dev = { version = "0.1.1", path = "crates/flow-dev" }
+flow-testing = { version = "0.1.1", path = "crates/flow-testing", default-features = false }
 
 anyhow = "1"
 thiserror = "2"
