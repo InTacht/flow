@@ -443,6 +443,72 @@ fn entry(
     text
 }
 
+fn safe_app_id(app_id: &str) -> bool {
+    !app_id.is_empty()
+        && app_id.len() <= 255
+        && !app_id.starts_with('.')
+        && app_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+}
+
+/// The hidden development entry: `Icon` is the theme name (`app_id`), not a
+/// path, and the entry is never a launcher (`NoDisplay`).
+fn dev_identity_entry(app_id: &str, name: &str, exe: &Path, args: &[String]) -> String {
+    let exe = exe.to_string_lossy();
+    let name: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let exec: Vec<String> = std::iter::once(exe.as_ref())
+        .chain(args.iter().map(String::as_str))
+        .map(exec_arg)
+        .collect();
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\nTryExec={}\nIcon={}\nStartupWMClass={}\nTerminal=false\nNoDisplay=true\n{GENERATED}=true\n",
+        escape(&name),
+        exec.join(" "),
+        escape(&exe),
+        escape(app_id),
+        escape(app_id),
+    )
+}
+
+/// Copies `icon_png` to `$XDG_DATA_HOME/icons/hicolor/512x512/apps/<app_id>.png`
+/// and writes the hidden desktop entry, unless a desktop entry this project
+/// did not write is already there.
+pub(crate) fn sync_dev_identity(
+    data_home: &Path,
+    app_id: &str,
+    name: &str,
+    exe: &Path,
+    args: &[String],
+    icon_png: Option<&Path>,
+) -> std::io::Result<()> {
+    if !safe_app_id(app_id) {
+        return Ok(());
+    }
+    if let Some(icon) = icon_png.filter(|path| path.is_file()) {
+        let dir = data_home.join("icons/hicolor/512x512/apps");
+        std::fs::create_dir_all(&dir)?;
+        std::fs::copy(icon, dir.join(format!("{app_id}.png")))?;
+    }
+    let dir = data_home.join("applications");
+    let path = dir.join(format!("{app_id}.desktop"));
+    let current = read(&path)?;
+    if current
+        .as_deref()
+        .is_some_and(|text| !written_by_flow(text, app_id))
+    {
+        return Ok(());
+    }
+    let text = dev_identity_entry(app_id, name, exe, args);
+    if current.as_deref() == Some(text.as_str()) {
+        return Ok(());
+    }
+    write_atomically(&dir, &path, &text)
+}
+
 /// GApplication's arguments: the program, and the URLs of `schemes` and
 /// the files of `file_types` among the process's arguments (what the
 /// desktop started it with), which GApplication hands to `open`.
@@ -705,5 +771,50 @@ mod tests {
         assert_eq!(resolve("/opt/b/b"), Some(PathBuf::from("/opt/b/b")));
         assert_eq!(resolve("./b"), None);
         assert_eq!(resolve("flow-no-such-program-on-the-path"), None);
+    }
+
+    #[test]
+    fn a_development_run_installs_the_icon_and_a_hidden_entry() {
+        let root =
+            std::env::temp_dir().join(format!("flow-dev-entry-{}-{}", std::process::id(), line!()));
+        let _ = std::fs::remove_dir_all(&root);
+        let icon = root.join("icon.png");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&icon, b"png").unwrap();
+        let exe = Path::new("/opt/flow/flow-linux-host");
+        sync_dev_identity(
+            &root,
+            "com.example.app",
+            "Example",
+            exe,
+            &["--app-id".into(), "com.example.app".into()],
+            Some(&icon),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(root.join("icons/hicolor/512x512/apps/com.example.app.png")).unwrap(),
+            b"png"
+        );
+        let desktop =
+            std::fs::read_to_string(root.join("applications/com.example.app.desktop")).unwrap();
+        assert!(desktop.contains("Name=Example\n"));
+        assert!(desktop.contains("Icon=com.example.app\n"));
+        assert!(desktop.contains("StartupWMClass=com.example.app\n"));
+        assert!(desktop.contains("NoDisplay=true\n"));
+        assert!(desktop.contains("X-FLOW-Generated=true\n"));
+        assert!(desktop.contains("\"/opt/flow/flow-linux-host\""));
+        let foreign = root.join("applications/com.example.other.desktop");
+        std::fs::write(&foreign, "Name=Other\n").unwrap();
+        sync_dev_identity(&root, "com.example.other", "Nope", exe, &[], None).unwrap();
+        assert_eq!(std::fs::read_to_string(&foreign).unwrap(), "Name=Other\n");
+        sync_dev_identity(&root, "../evil", "Nope", exe, &[], None).unwrap();
+        let names: Vec<_> = std::fs::read_dir(root.join("applications"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert!(names.iter().any(|name| name == "com.example.app.desktop"));
+        assert!(names.iter().any(|name| name == "com.example.other.desktop"));
+        assert_eq!(names.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

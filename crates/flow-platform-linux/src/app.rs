@@ -195,6 +195,14 @@ pub struct AppOptions {
     /// rather than through the X server. On an X server with no keyboard
     /// but its own virtual ones (Xvfb) it runs as in the foreground.
     pub background: bool,
+    /// A PNG the development host was given (`--icon`). With
+    /// [`dev_entry`](Self::dev_entry), [`run_app`] copies it to the hicolor
+    /// theme and points the window at that icon name.
+    pub icon: Option<PathBuf>,
+    /// Install the hidden development desktop entry and icon (`flow run`'s
+    /// `--name` or `--icon`). A packaged app leaves this false so its own
+    /// desktop entry is not replaced by a hidden one.
+    pub dev_entry: bool,
 }
 
 impl Default for AppOptions {
@@ -219,6 +227,8 @@ impl Default for AppOptions {
             single_instance: false,
             file_types: Vec::new(),
             background: false,
+            icon: None,
+            dev_entry: false,
         }
     }
 }
@@ -741,12 +751,35 @@ pub fn run_app(source: AppSource, mut options: AppOptions) -> glib::ExitCode {
             .map_or(options.size, |s| {
                 (s.width.0.round() as i32, s.height.0.round() as i32)
             });
+        if options.dev_entry {
+            let data_home = glib::user_data_dir();
+            if let Ok(exe) = std::env::current_exe() {
+                let host_args: Vec<String> = std::env::args().skip(1).collect();
+                if let Err(err) = crate::links::sync_dev_identity(
+                    &data_home,
+                    &options.app_id,
+                    &options.title,
+                    &exe,
+                    &host_args,
+                    options.icon.as_deref(),
+                ) {
+                    log::warn!("the development desktop entry was not written: {err}");
+                }
+            }
+            if let Some(display) = gtk::gdk::Display::default() {
+                gtk::IconTheme::for_display(&display).add_search_path(data_home.join("icons"));
+            }
+            gtk::Window::set_default_icon_name(&options.app_id);
+        }
         let window = gtk::ApplicationWindow::builder()
             .application(app)
             .title(&options.title)
             .default_width(size.0.max(1))
             .default_height(size.1.max(1))
             .build();
+        if options.dev_entry {
+            window.set_icon_name(Some(&options.app_id));
+        }
         window.add_css_class("flow-window");
         let view = AppView::new(options.clone());
         view.standalone.set(true);

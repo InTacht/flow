@@ -312,6 +312,12 @@ pub enum ModuleFake {
     /// ([`HostBridge::call_module_fake`]), with the arguments as an array:
     /// it returns a promise of the answer.
     Call(String),
+    /// `process.spawn`: the app gets a child object at once (the real
+    /// export is synchronous), and the test's function of this name still
+    /// hears the arguments. The object's `on` returns the object; `write`,
+    /// `kill` and `end` return `undefined`. The function's return value is
+    /// ignored.
+    SyncCall(String),
 }
 
 /// Events kept for listeners not there yet, oldest first, at most

@@ -294,15 +294,23 @@ pub(crate) fn run(
         // Run in place: unlike Catalyst's, the GTK host needs no app
         // bundle around it.
         Target::Linux => {
+            let entry = entry.canonicalize()?;
+            let config = crate::package::read_config(&entry).unwrap_or_default();
+            let (app_name, id) = crate::package::name_and_id(&entry, &config);
+            let name = window.name.unwrap_or(&app_name);
             let mut command = Command::new(&host);
             command.env("FLOW_DEV_APP_DIR", work.parent().expect("source directory"));
             command
                 .args(&args)
-                .args(["--app-id", &crate::package::app_id(entry)?])
+                .args(["--app-id", &id])
+                .args(crate::linux_store::dev_host_args(
+                    name,
+                    config.icon(crate::package::PackageTarget::Linux),
+                    &work,
+                ))
                 .args(window.args());
-            let schemes = crate::package::read_config(entry)?.schemes;
-            if !schemes.is_empty() {
-                command.args(["--schemes", &schemes.join(",")]);
+            if !config.schemes.is_empty() {
+                command.args(["--schemes", &config.schemes.join(",")]);
             }
             run_local(&session, &mut command, "the Linux host")
         }
@@ -340,12 +348,50 @@ pub(crate) fn run(
         // In place on every OS: GPUI makes the process a regular app (on
         // macOS too) without an app bundle around it.
         Target::Gpui => {
+            let entry = entry.canonicalize()?;
+            let config = crate::package::read_config(&entry).unwrap_or_default();
+            let (app_name, id) = crate::package::name_and_id(&entry, &config);
+            let name = window.name.unwrap_or(&app_name);
+            let icon_target = if cfg!(target_os = "linux") {
+                crate::package::PackageTarget::Linux
+            } else if cfg!(target_os = "macos") {
+                crate::package::PackageTarget::Macos
+            } else {
+                crate::package::PackageTarget::Windows
+            };
             let mut command = Command::new(&host);
             command.env("FLOW_DEV_APP_DIR", work.parent().expect("source directory"));
             command
                 .args(&args)
-                .args(["--app-id", &crate::package::app_id(entry)?])
+                .args(["--app-id", &id])
+                .args(crate::linux_store::dev_host_args(
+                    name,
+                    config.icon(icon_target),
+                    &work,
+                ))
                 .args(window.args());
+            // The GPUI host has no GTK desktop integration. On Linux the
+            // CLI installs the same hidden entry and 512px icon the GTK
+            // host installs for itself.
+            #[cfg(target_os = "linux")]
+            {
+                let png = work.join("host-icon.png");
+                let icon = png.is_file().then_some(png.as_path());
+                let host_args = command
+                    .get_args()
+                    .map(|arg| arg.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                if let Err(err) = crate::linux_store::install_dev_identity(
+                    &linux_data_home(),
+                    &id,
+                    name,
+                    &host,
+                    &host_args,
+                    icon,
+                ) {
+                    ui::warn(format!("the Linux app icon: {err}"));
+                }
+            }
             run_local(&session, &mut command, "the GPUI host")
         }
         Target::Ios => {
@@ -715,6 +761,16 @@ fn run_tui(
 
 /// Runs `command`, a host in a window on this machine, until its window
 /// closes or the session ends; `what` names it when it fails.
+/// `$XDG_DATA_HOME`, else `~/.local/share`.
+#[cfg(target_os = "linux")]
+fn linux_data_home() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from(".local/share"))
+}
+
 fn run_local(session: &DevSession, command: &mut Command, what: &str) -> anyhow::Result<()> {
     #[cfg(windows)]
     {

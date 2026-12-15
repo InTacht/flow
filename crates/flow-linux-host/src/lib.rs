@@ -14,6 +14,9 @@
 //!   passes the app's (`flow.json` `"id"`). The app's data (`Storage` of `flow`)
 //!   is kept under the id its bundle carries, in the system's data
 //!   directory.
+//! - `--name <name>` sets the window title (`flow.json` `"name"`). With
+//!   `--icon <path>`, it also installs the development icon and a hidden
+//!   desktop entry so the taskbar shows that name and icon.
 //! - `--background` runs the app in the background where a user may type
 //!   on the display: its windows show without taking the focus from the
 //!   app the user works in, and the test agent's keys go to the widgets
@@ -70,6 +73,18 @@ pub fn main() -> std::process::ExitCode {
                     options.app_id = id;
                 }
             }
+            "--name" => {
+                if let Some(name) = args.next().filter(|name| !name.is_empty()) {
+                    options.title = name;
+                    options.dev_entry = true;
+                }
+            }
+            "--icon" => {
+                if let Some(path) = args.next().filter(|path| !path.is_empty()) {
+                    options.icon = Some(PathBuf::from(path));
+                    options.dev_entry = true;
+                }
+            }
             // The app's data directory (`flow test --target` gives each app a
             // fresh one); the one under its id in the system's otherwise.
             "--data-dir" => {
@@ -107,7 +122,6 @@ pub fn main() -> std::process::ExitCode {
         use flow_dev::protocol::{DEFAULT_PORT, WS_PATH};
         AppSource::DevServer(format!("ws://127.0.0.1:{DEFAULT_PORT}{WS_PATH}"))
     });
-    options.title = "flow".to_owned();
     // The desktop starts this host for the app's links: it names the app,
     // so the running host of the app hears them.
     if !options.schemes.is_empty() {

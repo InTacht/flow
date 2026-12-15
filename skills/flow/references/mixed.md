@@ -374,7 +374,7 @@ flow check                 # cargo check --all-targets for each crate, then tsc 
 
 See the crate's Rust tests. Dev-dependencies: `flow-kernel` with `declarations`, `flow-engine`, and `flow-testing` with `bundle`.
 
-To test TSX without the crate's side effects (a keychain, a device), give `open` stand-ins for the exports it imports: `open("./App.tsx", { modules: { "app/native": { "Ledger.format": "$9.99", "Ledger.fetchRate": async () => 0.25 } } })`. A value replaces the export (a function's stand-in returns it at once). A function answers each call with its arguments, and the app's call returns a promise of the answer. Headless runs only.
+To test TSX without the crate's side effects (a keychain, a device), give `open` stand-ins for the exports it imports: `open("./App.tsx", { modules: { "app/native": { "Ledger.format": "$9.99", "Ledger.fetchRate": async () => 0.25 } } })`. A value replaces the export (a function's stand-in returns it at once). A function answers each call with its arguments, and the app's call returns a promise of the answer. A `process.spawn` function stand-in returns a child object at once (`on` returns that object); other function stand-ins still return a promise. Headless runs only.
 
 Test on a platform (`flow test --target macos`) only what needs real input or a native component. Headless runs have no platform views, so a `#[native_components]` view is empty there.
 

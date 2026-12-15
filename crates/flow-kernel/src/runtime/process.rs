@@ -43,7 +43,11 @@ impl Process {
     /// deadline. A child's environment is PATH, HOME, USERPROFILE,
     /// SystemRoot, TEMP, TMP, TMPDIR, LANG and LC_* from the host, plus the
     /// names capabilities.process.env grants; never the whole host
-    /// environment. Every failure rejects: a command
+    /// environment. `detach: true` leaves processes that child started
+    /// running when the child exits on its own; the default ends that
+    /// process group (Unix) or job (Windows) so a launcher cannot leave a
+    /// daemon behind. An explicit kill, a timeout, and the VM closing
+    /// still end the tree either way. Every failure rejects: a command
     /// capabilities.process.execute does not grant (or a `cwd` outside
     /// capabilities.fs.write) with `code` `ERR_ACCESS_DENIED`, a platform
     /// without processes with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`, a
@@ -64,6 +68,7 @@ impl Process {
             args.unwrap_or_default(),
             options.cwd,
             timeout(options.timeout_ms)?.or(Some(RUN_TIMEOUT)),
+            options.detach.unwrap_or(false),
         )?;
         #[cfg(not(target_arch = "wasm32"))]
         return Ok(native::run(&sys, launch, cx));
@@ -91,6 +96,7 @@ impl Process {
             args.unwrap_or_default(),
             options.cwd,
             timeout(options.timeout_ms)?,
+            options.detach.unwrap_or(false),
         )?;
         #[cfg(not(target_arch = "wasm32"))]
         return native::spawn(
@@ -177,6 +183,12 @@ pub(crate) struct RunOptions {
     /// Kills the process tree after this many milliseconds; `run` defaults
     /// to 30 seconds.
     timeout_ms: Option<f64>,
+    /// When true, a child that exits on its own does not take the processes
+    /// it started with it. False (the default) ends that process group on
+    /// Unix, and the job on Windows, so a launcher cannot leave a daemon
+    /// behind. An explicit kill, a timeout, and the VM closing still end
+    /// the tree either way.
+    detach: Option<bool>,
 }
 
 /// Options of `spawn`.
@@ -190,6 +202,8 @@ pub(crate) struct SpawnOptions {
     stdin: Option<Stdin>,
     /// Delivers complete lines (without `\n` or `\r\n`) instead of chunks.
     lines: Option<bool>,
+    /// As `run`'s `detach`.
+    detach: Option<bool>,
 }
 
 /// A child's stdin.
@@ -541,6 +555,8 @@ mod native {
         cwd: PathBuf,
         timeout: Option<Duration>,
         env: Vec<(OsString, OsString)>,
+        /// Leave descendants running when the leader exits on its own.
+        detach: bool,
     }
 
     impl Launch {
@@ -550,6 +566,7 @@ mod native {
             args: Vec<String>,
             cwd: Option<String>,
             timeout: Option<Duration>,
+            detach: bool,
         ) -> Result<Self, JsError> {
             if !cfg!(any(
                 target_os = "linux",
@@ -619,6 +636,7 @@ mod native {
                 cwd,
                 timeout,
                 env: child_env(&sys.access),
+                detach,
             })
         }
     }
@@ -734,12 +752,19 @@ mod native {
         #[cfg(target_os = "windows")]
         {
             use std::os::windows::process::CommandExt;
+
+            use windows_sys::Win32::System::Threading::{
+                CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS,
+            };
             // A console child gets no console window of its own, and starts
             // suspended: it runs once it is in its job, so all it starts is.
-            cmd.creation_flags(
-                windows_sys::Win32::System::Threading::CREATE_NO_WINDOW
-                    | windows_sys::Win32::System::Threading::CREATE_SUSPENDED,
-            );
+            // Detach also leaves the child's group, so closing this process
+            // does not deliver a console control event to it.
+            let mut flags = CREATE_NO_WINDOW | CREATE_SUSPENDED;
+            if launch.detach {
+                flags |= DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+            }
+            cmd.creation_flags(flags);
         }
         let child = cmd.spawn().map_err(|e| {
             let message = format!("could not launch process: {e}");
@@ -749,7 +774,7 @@ mod native {
             }
         })?;
         let pid = child.id();
-        let leader = Leader::start(child)
+        let leader = Leader::start(child, launch.detach)
             .map_err(|e| JsError::Error(format!("could not start the process in its job: {e}")))?;
         let id = children.next.get() + 1;
         children.next.set(id);
@@ -1188,19 +1213,23 @@ mod native {
         gone: bool,
         #[cfg(target_vendor = "apple")]
         exits: Option<std::os::fd::OwnedFd>,
-        /// The job the child and everything it starts run in: it ends them
-        /// all, and they end with its last handle, whatever ends the host.
+        /// The job the child and everything it starts run in. Unless the
+        /// launch is detached, they end with its last handle, whatever ends
+        /// the host. A detached launch stays in the job so an explicit kill
+        /// still ends the tree, and dropping the handle leaves it running.
         #[cfg(target_os = "windows")]
         job: std::os::windows::io::OwnedHandle,
+        /// Skip the group or job kill after a natural exit.
+        detach: bool,
     }
 
     impl Leader {
         /// The leader of `child`, just spawned. On Windows the child starts
         /// suspended and runs once it is in its job; a child that cannot be
         /// put in one is killed.
-        fn start(child: StdChild) -> std::io::Result<Self> {
+        fn start(child: StdChild, detach: bool) -> std::io::Result<Self> {
             #[cfg(target_os = "windows")]
-            let job = match job::contain(&child) {
+            let job = match job::contain(&child, !detach) {
                 Ok(job) => job,
                 Err(e) => {
                     let mut child = child;
@@ -1218,6 +1247,7 @@ mod native {
                 gone: false,
                 #[cfg(target_os = "windows")]
                 job,
+                detach,
             })
         }
 
@@ -1359,9 +1389,14 @@ mod native {
             },
         };
 
-        /// Puts suspended `child` in a new job, which ends everything in it
-        /// when its last handle closes, then lets the child run.
-        pub(super) fn contain(child: &std::process::Child) -> io::Result<OwnedHandle> {
+        /// Puts suspended `child` in a new job, then lets the child run.
+        /// When `kill_on_close`, the job ends everything in it with its last
+        /// handle. A detached launch passes false, so dropping the handle
+        /// leaves descendants running.
+        pub(super) fn contain(
+            child: &std::process::Child,
+            kill_on_close: bool,
+        ) -> io::Result<OwnedHandle> {
             // SAFETY: no name and default security; the handle is owned below.
             let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if raw.is_null() {
@@ -1369,20 +1404,23 @@ mod native {
             }
             // SAFETY: a new handle nothing else owns.
             let job = unsafe { OwnedHandle::from_raw_handle(raw) };
-            // SAFETY: an all-zero limit information is valid; one flag is set.
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            // SAFETY: the live job; the structure and its size match the class.
-            let set = unsafe {
-                SetInformationJobObject(
-                    job.as_raw_handle(),
-                    JobObjectExtendedLimitInformation,
-                    &limits as *const _ as *const c_void,
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )
-            };
-            if set == 0 {
-                return Err(io::Error::last_os_error());
+            if kill_on_close {
+                // SAFETY: an all-zero limit information is valid; one flag is set.
+                let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
+                    unsafe { std::mem::zeroed() };
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                // SAFETY: the live job; the structure and its size match the class.
+                let set = unsafe {
+                    SetInformationJobObject(
+                        job.as_raw_handle(),
+                        JobObjectExtendedLimitInformation,
+                        &limits as *const _ as *const c_void,
+                        std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                    )
+                };
+                if set == 0 {
+                    return Err(io::Error::last_os_error());
+                }
             }
             // SAFETY: the live job and the child's live process handle.
             if unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) } == 0
@@ -1595,9 +1633,13 @@ mod native {
         }
         // The leader may exit with descendants still holding its pipe handles.
         // It is not reaped yet, so its pid still names the group signalled here.
-        // One that could not be ended is not waited for.
+        // One that could not be ended is not waited for. A detached launch
+        // that exited on its own (no kill, timeout, or VM teardown) leaves
+        // those descendants running.
         let status = if abandoned {
             None
+        } else if leader.detach && terminating.is_none() {
+            leader.reap()
         } else {
             leader.terminate(true);
             leader.reap()
@@ -1644,6 +1686,7 @@ mod native {
             _: Vec<String>,
             _: Option<String>,
             _: Option<std::time::Duration>,
+            _: bool,
         ) -> Result<Self, JsError> {
             Err(super::unavailable())
         }
@@ -1670,6 +1713,7 @@ mod tests {
             "  on(event: ExitEvent, handler: (result: ExitResult) => void): ChildProcess;",
             "  on(event: OutputEvent, handler: (text: string) => void): ChildProcess;",
             "  get pid(): number;",
+            "detach?: boolean | null;",
         ] {
             assert!(d.contains(expected), "{expected}\n{d}");
         }

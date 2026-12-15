@@ -147,3 +147,103 @@ fn write_bytes_feeds_split_utf8_and_escape_chunks_without_corruption() {
     app.press("id:write").unwrap();
     app.wait_for("text:Out 你好 Title Build").unwrap();
 }
+
+fn sixteen(red: &str) -> Vec<SharedString> {
+    (0..16)
+        .map(|i| SharedString::from(if i == 1 { red } else { "#000000" }.to_owned()))
+        .collect()
+}
+
+fn ansi_red(colors: Option<Vec<SharedString>>) -> Headless {
+    let config = EngineConfig {
+        viewport: Size::new(px(600.0), px(400.0)),
+        ..EngineConfig::new(flow_testing::windowed_root_with::<AnsiProbe>(move || {
+            AnsiProps {
+                colors: colors.clone(),
+            }
+        }))
+    };
+    Headless::start(config).expect("the engine starts")
+}
+
+#[derive(Clone, PartialEq, Props)]
+struct AnsiProps {
+    colors: Option<Vec<SharedString>>,
+}
+
+#[component]
+fn AnsiProbe(props: AnsiProps) -> impl IntoElement {
+    let term_ref = component_ref::<Terminal>();
+    let colors = props.colors.clone();
+    let term = terminal()
+        .font_family("monospace")
+        .component_ref(&term_ref)
+        .flex_1();
+    let term = match colors {
+        Some(colors) => term.ansi_colors(colors),
+        None => term,
+    };
+    view()
+        .child(
+            view().w(px(400.0)).h(px(18.0 * 4.0)).child(term),
+        )
+        .child(
+            view()
+                .test_id("write")
+                .w(px(40.0))
+                .h(px(20.0))
+                .on_press(move || {
+                    if let Some(api) = term_ref.api::<TerminalApi>() {
+                        api.write("\u{1b}[31mR".to_owned());
+                    }
+                }),
+        )
+        .child(
+            view().test_id("dark").w(px(40.0)).h(px(20.0)).on_press(|| {
+                flow_kernel::element::set_color_scheme(flow_kernel::platform::Appearance::Dark);
+            }),
+        )
+        .child(
+            view().test_id("token").w(px(40.0)).h(px(20.0)).on_press(|| {
+                let theme = flow_base::Theme::from_json(
+                    r##"{"cssVars":{"light":{"terminal-ansi-red":"#112233"},"dark":{"terminal-ansi-red":"#445566"}}}"##,
+                )
+                .expect("theme");
+                flow_kernel::element::set_tokens(theme);
+            }),
+        )
+}
+
+fn red_color(app: &Headless) -> u32 {
+    app.screen().span_style("text:R").unwrap().color.0 >> 8
+}
+
+#[test]
+fn ansi_red_follows_the_color_scheme_and_theme_tokens() {
+    let mut app = ansi_red(None);
+    app.wait_for("id:write").unwrap();
+    app.press("id:write").unwrap();
+    app.wait_for("text:R").unwrap();
+    assert_eq!(red_color(&app), 0xa31515);
+    app.press("id:dark").unwrap();
+    assert_eq!(red_color(&app), 0xcd3131);
+
+    let mut themed = ansi_red(None);
+    themed.wait_for("id:write").unwrap();
+    themed.press("id:write").unwrap();
+    themed.wait_for("text:R").unwrap();
+    themed.press("id:token").unwrap();
+    assert_eq!(red_color(&themed), 0x112233);
+}
+
+#[test]
+fn ansi_colors_override_the_theme() {
+    let mut app = ansi_red(Some(sixteen("#112233")));
+    app.wait_for("id:write").unwrap();
+    app.press("id:write").unwrap();
+    app.wait_for("text:R").unwrap();
+    assert_eq!(red_color(&app), 0x112233);
+    app.press("id:token").unwrap();
+    app.press("id:dark").unwrap();
+    assert_eq!(red_color(&app), 0x112233);
+}

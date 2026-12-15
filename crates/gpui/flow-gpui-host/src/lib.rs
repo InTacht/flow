@@ -11,6 +11,10 @@
 //!   passes the app's (`flow.json` `"id"`). The app's data (`Storage` of `flow`)
 //!   is kept under the id its bundle carries, in the system's data
 //!   directory.
+//! - `--name <name>` sets the window title (`flow.json` `"name"`).
+//! - `--icon <path>` is accepted so `flow run` can pass the app's icon.
+//!   On Linux the CLI installs that icon for the taskbar before the host
+//!   starts. The window's app id is still `--app-id`.
 //! - `--background` runs the app in the background: it never becomes the
 //!   active app and its window shows without taking the keyboard from the
 //!   app the user works in (`flow test --target gpui` passes it; the test
@@ -74,6 +78,14 @@ pub fn main() -> std::process::ExitCode {
                     options.app_id = id;
                 }
             }
+            "--name" => {
+                if let Some(name) = args.next().filter(|name| !name.is_empty()) {
+                    options.title = name;
+                }
+            }
+            "--icon" => {
+                let _ = args.next();
+            }
             "--fps" => options.fps = true,
             "--background" => options.background = true,
             // A test's windows keep off the screen in use, at the size the
@@ -110,7 +122,6 @@ pub fn main() -> std::process::ExitCode {
         use flow_dev::protocol::{DEFAULT_PORT, WS_PATH};
         AppSource::DevServer(format!("ws://127.0.0.1:{DEFAULT_PORT}{WS_PATH}"))
     });
-    options.title = "flow".to_owned();
     run_app(source, options)
 }
 

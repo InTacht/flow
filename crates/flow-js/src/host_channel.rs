@@ -355,8 +355,48 @@ pub(crate) fn stand_in(cx: Ctx, real: Raw, fake: &ModuleFake) -> R<V> {
                 }
             })
         }
+        ModuleFake::SyncCall(name) => {
+            let name = name.clone();
+            closure(cx, Vec::new(), move |cx, _, args| {
+                synthetic_spawn(cx, &name, &args)
+            })
+        }
         _ => Ok(V::undefined()),
     }
+}
+
+/// A `process.spawn` stand-in: a child object now, while the test's
+/// function of `name` still hears the arguments. A rejection from that
+/// function is swallowed so it does not fail the test; the object is what
+/// the app holds.
+fn synthetic_spawn(cx: Ctx, name: &str, args: &Args<'_>) -> R<V> {
+    let child = js::new_object(cx)?;
+    js::define(cx, child.raw(), "pid", V::num(0.0), true)?;
+    let chained = child.clone_ref();
+    let on = closure(cx, vec![chained], |cx, captures, _| {
+        let _ = cx;
+        Ok(captures[0].clone_ref())
+    })?;
+    js::define(cx, child.raw(), "on", on, true)?;
+    let noop = closure(cx, Vec::new(), |cx, _, _| {
+        let _ = cx;
+        Ok(V::undefined())
+    })?;
+    js::define(cx, child.raw(), "write", noop.clone_ref(), true)?;
+    js::define(cx, child.raw(), "kill", noop.clone_ref(), true)?;
+    js::define(cx, child.raw(), "end", noop, true)?;
+    let data: R<Vec<JsonValue>> = (0..args.len()).map(|i| to_json(cx, args.get(i))).collect();
+    if let Ok(data) = data
+        && let Ok(promise) =
+            begin_call(cx, name.to_owned(), JsonValue::Array(data), 0.0, None, true)
+    {
+        let swallow = closure(cx, Vec::new(), |cx, _, _| {
+            let _ = cx;
+            Ok(V::undefined())
+        })?;
+        let _ = js::invoke(cx, promise.raw(), "catch", &[swallow.raw()]);
+    }
+    Ok(child)
 }
 
 /// Native SDK calls and posts obey the same names and grants as the
@@ -585,7 +625,18 @@ mod tests {
 
         fn module_fakes(&self, specifier: &str) -> Vec<(String, ModuleFake)> {
             match specifier {
-                "@intacht/flow" => self.fakes.clone(),
+                "@intacht/flow" => self
+                    .fakes
+                    .iter()
+                    .filter(|(path, _)| path != "spawn")
+                    .cloned()
+                    .collect(),
+                "process" => self
+                    .fakes
+                    .iter()
+                    .filter(|(path, _)| path == "spawn")
+                    .cloned()
+                    .collect(),
                 _ => Vec::new(),
             }
         }
@@ -720,6 +771,38 @@ Image.getSize("b.png", {{ at: 2 }}).then((s) => report("size " + s.width));
         assert_eq!(calls[0].2, json!(["b.png", { "at": 2 }]));
         host.host_reply(calls[0].0, Ok(json!({ "width": 64 })));
         assert_eq!(reported(&host), ["size 64"]);
+    }
+
+    #[test]
+    fn a_process_spawn_stand_in_returns_a_child_at_once() {
+        let host = Host::new().unwrap();
+        let bridge = Rc::new(Bridge {
+            fakes: vec![("spawn".into(), ModuleFake::SyncCall("spawned".into()))],
+            ..Bridge::default()
+        });
+        host.set_host_bridge(bridge.clone());
+        host.eval_source(&format!(
+            r#"{REPORT}
+import {{ spawn }} from "process";
+const child = spawn("/bin/true", ["--flag"], {{ detach: true }});
+report("promise " + (child instanceof Promise));
+report("on " + typeof child.on);
+report("chain " + (child.on("exit", () => {{}}) === child));
+"#
+        ))
+        .unwrap();
+        host.run_jobs();
+        assert_eq!(
+            reported(&host),
+            ["promise false", "on function", "chain true"]
+        );
+        let calls = bridge.fake_calls.borrow().clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1, "spawned");
+        assert_eq!(
+            calls[0].2,
+            json!(["/bin/true", ["--flag"], { "detach": true }])
+        );
     }
 
     #[test]

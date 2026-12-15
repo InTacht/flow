@@ -446,7 +446,10 @@ pub struct OpenOptions {
     /// once, synchronously); a function answers each of the app's calls,
     /// which return a promise even where the export returns at once: of
     /// what it returns (or of what its promise resolves to), rejected with
-    /// what it throws. The app's imports get them; Rust
+    /// what it throws. `process.spawn` is the exception: its stand-in
+    /// returns a child object at once (`pid`, `on`, `write`, `kill`,
+    /// `end`), and the function still hears the arguments. The app's
+    /// imports get them; Rust
     /// code calling the module directly runs the module. Headless runs
     /// only: with `--target` it rejects (`ERR_FLOW_TEST_UNSUPPORTED`).
     pub modules: Option<ModuleFakes>,
@@ -843,7 +846,13 @@ fn host_setup(
                     channel.handle_module_fake(name.clone(), move |call| {
                         let _ = tx.send((index, call));
                     });
-                    ModuleFake::Call(name)
+                    // Real `process.spawn` returns a child in the call.
+                    // Every other function stand-in stays a promise.
+                    if specifier == "process" && path == "spawn" {
+                        ModuleFake::SyncCall(name)
+                    } else {
+                        ModuleFake::Call(name)
+                    }
                 }
             };
             channel.fake_module_export(specifier.clone(), path, fake);

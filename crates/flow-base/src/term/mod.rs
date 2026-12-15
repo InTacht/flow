@@ -65,6 +65,12 @@ pub struct TerminalProps {
     /// The style of the cursor, over `cursorClass`.
     #[prop(default)]
     pub cursor_style: Prop<Style>,
+    /// Sixteen `#rrggbb` colors for ANSI indexes 0 through 15 (black through
+    /// bright white). Wins over `palette` and over the theme's
+    /// `terminal-ansi-*` tokens. A list that is not 16 hex colors is ignored.
+    pub ansi_colors: Prop<Option<Vec<SharedString>>>,
+    /// As `ansiColors`, used when that prop is absent or not 16 hex colors.
+    pub palette: Prop<Option<Vec<SharedString>>>,
 }
 
 /// The events of a [`Terminal`].
@@ -519,7 +525,7 @@ fn row(
             let mut boxes = Vec::new();
             for run in backgrounds.get().runs {
                 let cols = text_width(&run.text);
-                if let (_, Some(bg)) = colors(run.style) {
+                if let (_, Some(bg)) = colors(run.style, props) {
                     boxes.push(
                         view()
                             .absolute()
@@ -575,7 +581,12 @@ fn row(
                                 .absolute()
                                 .left(px(part.x))
                                 .when(part.spacing != 0.0, |t| t.letter_spacing(px(part.spacing)))
-                                .children(part.runs.into_iter().map(run_view).collect::<Vec<_>>())
+                                .children(
+                                    part.runs
+                                        .into_iter()
+                                        .map(|run| run_view(run, props))
+                                        .collect::<Vec<_>>(),
+                                )
                                 .into_element()
                         })
                         .collect::<Vec<_>>(),
@@ -725,10 +736,13 @@ fn text_width(text: &str) -> usize {
 
 /// A run's text and cell colors, `None` the defaults, swapped when it is
 /// inverse (the defaults then the theme's, in either appearance).
-fn colors(s: TerminalStyle) -> (Option<AdaptiveColor>, Option<AdaptiveColor>) {
+fn colors(
+    s: TerminalStyle,
+    props: TerminalProps,
+) -> (Option<AdaptiveColor>, Option<AdaptiveColor>) {
     let (fg, bg) = (
-        s.fg.map(|c| AdaptiveColor::from(color(c))),
-        s.bg.map(|c| AdaptiveColor::from(color(c))),
+        s.fg.map(|c| AdaptiveColor::from(color(c, props))),
+        s.bg.map(|c| AdaptiveColor::from(color(c, props))),
     );
     if !s.inverse {
         return (fg, bg);
@@ -740,10 +754,10 @@ fn colors(s: TerminalStyle) -> (Option<AdaptiveColor>, Option<AdaptiveColor>) {
     )
 }
 
-fn run_view(run: TerminalRun) -> AnyElement {
+fn run_view(run: TerminalRun, props: TerminalProps) -> AnyElement {
     let s = run.style;
     let mut el = text(run.text);
-    if let (Some(fg), _) = colors(s) {
+    if let (Some(fg), _) = colors(s, props) {
         el = el.text_color(fg);
     }
     if s.bold {
@@ -764,25 +778,117 @@ fn run_view(run: TerminalRun) -> AnyElement {
     el.into_element()
 }
 
-/// The 16 ANSI colors: VS Code's terminal palette, readable on light and
-/// dark backgrounds alike.
-const ANSI: [u32; 16] = [
+/// Theme token for ANSI index `n` (`terminal-ansi-black` through
+/// `terminal-ansi-bright-white`).
+const ANSI_TOKENS: [&str; 16] = [
+    "terminal-ansi-black",
+    "terminal-ansi-red",
+    "terminal-ansi-green",
+    "terminal-ansi-yellow",
+    "terminal-ansi-blue",
+    "terminal-ansi-magenta",
+    "terminal-ansi-cyan",
+    "terminal-ansi-white",
+    "terminal-ansi-bright-black",
+    "terminal-ansi-bright-red",
+    "terminal-ansi-bright-green",
+    "terminal-ansi-bright-yellow",
+    "terminal-ansi-bright-blue",
+    "terminal-ansi-bright-magenta",
+    "terminal-ansi-bright-cyan",
+    "terminal-ansi-bright-white",
+];
+
+/// Dark appearance defaults: the VS Code terminal palette.
+const DARK_ANSI: [u32; 16] = [
     0x000000, 0xcd3131, 0x0dbc79, 0xe5e510, 0x2472c8, 0xbc3fbc, 0x11a8cd, 0xe5e5e5, 0x666666,
     0xf14c4c, 0x23d18b, 0xf5f543, 0x3b8eea, 0xd670d6, 0x29b8db, 0xffffff,
 ];
 
-fn color(c: TerminalColor) -> Hsla {
+/// Light appearance defaults. Yellow, white, and cyan are darker than the
+/// dark-theme palette so they stay readable on a light background.
+const LIGHT_ANSI: [u32; 16] = [
+    0x000000, 0xa31515, 0x0a7a4a, 0x7a6400, 0x1a5fb4, 0x9b2d9b, 0x0598bc, 0x555555, 0x444444,
+    0xc72222, 0x128a52, 0x8a7000, 0x2a6fd0, 0xb04eb0, 0x0a7a96, 0x333333,
+];
+
+fn parse_hex(text: &str) -> Option<u32> {
+    let text = text.trim().strip_prefix('#')?;
+    if text.len() != 6 || !text.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(text, 16).ok()
+}
+
+fn parse_palette(colors: &[SharedString]) -> Option<[u32; 16]> {
+    if colors.len() != 16 {
+        return None;
+    }
+    let mut out = [0; 16];
+    for (slot, text) in out.iter_mut().zip(colors) {
+        *slot = parse_hex(text.as_ref())?;
+    }
+    Some(out)
+}
+
+/// `ansiColors` when it is 16 hex colors, else `palette` on the same terms.
+fn prop_palette(props: TerminalProps) -> Option<[u32; 16]> {
+    props
+        .ansi_colors
+        .get()
+        .as_ref()
+        .and_then(|colors| parse_palette(colors))
+        .or_else(|| {
+            props
+                .palette
+                .get()
+                .as_ref()
+                .and_then(|colors| parse_palette(colors))
+        })
+}
+
+/// ANSI index `index`: the prop override, else the theme token for this
+/// appearance, else the built-in light or dark default.
+fn slot_hex(index: usize, dark_scheme: bool, over: Option<u32>, token: Option<u32>) -> u32 {
+    if let Some(hex) = over {
+        return hex;
+    }
+    if let Some(hex) = token {
+        return hex;
+    }
+    if dark_scheme {
+        DARK_ANSI[index]
+    } else {
+        LIGHT_ANSI[index]
+    }
+}
+
+fn ansi_hex(index: u8, props: TerminalProps) -> u32 {
+    let over = prop_palette(props).map(|palette| palette[index as usize]);
+    let scheme_dark = dark();
+    let token = crate::theme::theme()
+        .color(ANSI_TOKENS[index as usize])
+        .map(|color| {
+            let side = if scheme_dark { color.dark } else { color.light };
+            flow_kernel::Color::from(side).0 >> 8
+        });
+    slot_hex(index as usize, scheme_dark, over, token)
+}
+
+fn color(c: TerminalColor, props: TerminalProps) -> Hsla {
     let hex = match c {
         TerminalColor::Rgb(r, g, b) => (r as u32) << 16 | (g as u32) << 8 | b as u32,
+        TerminalColor::Indexed(n) if n <= 15 => ansi_hex(n, props),
         TerminalColor::Indexed(n) => indexed(n),
     };
     flow_kernel::color::rgb(hex).into()
 }
 
-/// The 256-color palette: 16 ANSI, a 6×6×6 cube, 24 grays.
+/// The 256-color palette: 16 ANSI (the dark defaults; the view resolves
+/// 0..=15 through [`ansi_hex`]), a 6×6×6 cube, 24 grays.
 fn indexed(n: u8) -> u32 {
     match n {
-        0..=15 => ANSI[n as usize],
+        0..=15 => DARK_ANSI[n as usize],
         16..=231 => {
             let n = n - 16;
             let level = |v: u8| if v == 0 { 0 } else { 55 + v as u32 * 40 };
@@ -1098,5 +1204,29 @@ mod tests {
         assert_eq!(indexed(16), 0);
         assert_eq!(indexed(231), 0xffffff);
         assert_eq!(indexed(232), 0x080808);
+    }
+
+    #[test]
+    fn ansi_resolution_prefers_props_then_tokens_then_defaults() {
+        assert!(parse_palette(&["#112233".into()]).is_none());
+        let mut colors: Vec<SharedString> =
+            (0..16).map(|_| SharedString::from("#000000")).collect();
+        colors[1] = "#abcdef".into();
+        assert_eq!(parse_palette(&colors).unwrap()[1], 0xabcdef);
+        assert!(
+            parse_palette(&{
+                let mut bad = colors.clone();
+                bad[2] = "red".into();
+                bad
+            })
+            .is_none()
+        );
+        assert_eq!(slot_hex(1, false, None, None), LIGHT_ANSI[1]);
+        assert_eq!(slot_hex(1, true, None, None), 0xcd3131);
+        assert_eq!(slot_hex(3, false, None, None), 0x7a6400);
+        assert!(LIGHT_ANSI[7] < 0x808080);
+        assert!(LIGHT_ANSI[15] < 0x666666);
+        assert_eq!(slot_hex(1, true, None, Some(0x112233)), 0x112233);
+        assert_eq!(slot_hex(1, false, Some(0xabcdef), Some(0x112233)), 0xabcdef);
     }
 }

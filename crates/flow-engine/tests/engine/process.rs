@@ -155,6 +155,15 @@ fn pid_in(file: &Path) -> u32 {
     }
 }
 
+fn assert_running(pid: u32) {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let state = stat.split(") ").nth(1).and_then(|rest| rest.chars().next());
+    assert!(
+        matches!(state, Some(s) if s != 'Z' && s != 'X'),
+        "process {pid} is not running ({stat})"
+    );
+}
+
 fn assert_stopped(pid: u32) {
     // A killed orphan can remain a zombie until init reaps it.
     let until = Instant::now() + Duration::from_secs(2);
@@ -522,4 +531,44 @@ fn a_child_runs_under_the_name_it_was_given() {
         shell(),
     );
     assert_eq!(app.shown("done"), "done /bin/sh");
+}
+
+/// A launcher that backgrounds a daemon in its own process group. Without
+/// `detach`, exiting the launcher kills that group. With `detach`, the
+/// daemon keeps running and the test ends it.
+fn launcher(detach: bool, spawn: bool) -> String {
+    let script = r#"pid="$PWD/daemon.pid"; rm -f "$pid"; sh -c 'trap "" HUP; echo $$ > "$1"; exec sleep 30' sh "$pid" & while [ ! -s "$pid" ]; do sleep 0.01; done; echo ok"#;
+    let script = serde_json::to_string(script).unwrap();
+    let options = if detach { "{ detach: true }" } else { "{}" };
+    if spawn {
+        format!(
+            r#"const child = process.spawn("/bin/sh", ["-c", {script}], {options});
+child.on("exit", () => report("gone"));"#
+        )
+    } else {
+        format!(
+            r#"process.run("/bin/sh", ["-c", {script}], {options}).then(() => report("gone"), (e) => report("fail " + e.message));"#
+        )
+    }
+}
+
+#[test]
+fn detach_keeps_a_launchers_children_when_it_exits() {
+    let stopped = App::start(&launcher(false, false), shell());
+    assert_eq!(stopped.shown("done "), "done gone");
+    assert_stopped(pid_in(&stopped.data.join("daemon.pid")));
+
+    let kept = App::start(&launcher(true, false), shell());
+    assert_eq!(kept.shown("done "), "done gone");
+    let pid = pid_in(&kept.data.join("daemon.pid"));
+    assert_running(pid);
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    assert_stopped(pid);
+
+    let spawned = App::start(&launcher(true, true), shell());
+    assert_eq!(spawned.shown("done "), "done gone");
+    let pid = pid_in(&spawned.data.join("daemon.pid"));
+    assert_running(pid);
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    assert_stopped(pid);
 }

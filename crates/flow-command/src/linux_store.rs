@@ -9,6 +9,7 @@
 //! manifest; opening the pull request stays with the maintainer.
 
 use std::{
+    ffi::OsString,
     fs,
     io::Read as _,
     path::{Path, PathBuf},
@@ -272,15 +273,138 @@ pub(crate) fn desktop_categories(store: &StoreConfig) -> String {
 /// Writes the app's icon as a `ICON_SIZE`×`ICON_SIZE` PNG, what Flathub
 /// and the hicolor theme directory it is installed in expect.
 pub(crate) fn write_icon(icon: &Path, to: &Path) -> anyhow::Result<()> {
+    write_png(icon, to, ICON_SIZE)
+}
+
+/// Writes `icon` as a square PNG of `size` pixels.
+pub(crate) fn write_png(icon: &Path, to: &Path, size: u32) -> anyhow::Result<()> {
     let image = image::open(icon).with_context(|| format!("read {}", icon.display()))?;
-    let image = if image.width() == ICON_SIZE && image.height() == ICON_SIZE {
+    let image = if image.width() == size && image.height() == size {
         image
     } else {
-        image.resize_exact(ICON_SIZE, ICON_SIZE, image::imageops::FilterType::Lanczos3)
+        image.resize_exact(size, size, image::imageops::FilterType::Lanczos3)
     };
+    if let Some(dir) = to.parent() {
+        fs::create_dir_all(dir)?;
+    }
     image
         .save_with_format(to, image::ImageFormat::Png)
         .with_context(|| format!("write {}", to.display()))
+}
+
+/// Arguments for a development host (`flow run`): the app's display name,
+/// and its icon resized to the 512px hicolor size when `flow.json` has one.
+pub(crate) fn dev_host_args(name: &str, icon: Option<&Path>, work: &Path) -> Vec<OsString> {
+    let mut args = vec![OsString::from("--name"), OsString::from(name)];
+    let Some(icon) = icon else {
+        return args;
+    };
+    let png = work.join("host-icon.png");
+    match write_png(icon, &png, 512) {
+        Ok(()) => args.extend([OsString::from("--icon"), png.into_os_string()]),
+        Err(err) => crate::ui::warn(format!("the app's icon: {err:#}")),
+    }
+    args
+}
+
+/// Whether `app_id` can be a single desktop-file name.
+fn safe_app_id(app_id: &str) -> bool {
+    !app_id.is_empty()
+        && app_id.len() <= 255
+        && !app_id.starts_with('.')
+        && app_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
+}
+
+fn desktop_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn exec_arg(arg: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in arg.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => {
+                quoted.push('\\');
+                quoted.push(c);
+            }
+            '%' => quoted.push_str("%%"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    desktop_escape(&quoted)
+}
+
+/// The hidden development desktop entry: the window manager finds the
+/// icon by `StartupWMClass` and `Icon`, and the entry is not a launcher.
+pub(crate) fn dev_desktop_entry(app_id: &str, name: &str, exe: &Path, args: &[String]) -> String {
+    let exe = exe.to_string_lossy();
+    let exec: Vec<String> = std::iter::once(exe.as_ref())
+        .chain(args.iter().map(String::as_str))
+        .map(exec_arg)
+        .collect();
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={}\nTryExec={}\nIcon={}\nStartupWMClass={}\nTerminal=false\nNoDisplay=true\nX-FLOW-Generated=true\n",
+        desktop_escape(name),
+        exec.join(" "),
+        desktop_escape(&exe),
+        desktop_escape(app_id),
+        desktop_escape(app_id),
+    )
+}
+
+fn written_by_flow(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.trim() == "X-FLOW-Generated=true")
+}
+
+/// Installs the development icon and a hidden desktop entry under
+/// `data_home` (`$XDG_DATA_HOME`). A desktop entry this project did not
+/// write is left as it is. The icon is the 512px PNG the host was given.
+pub(crate) fn install_dev_identity(
+    data_home: &Path,
+    app_id: &str,
+    name: &str,
+    exe: &Path,
+    args: &[String],
+    icon_png: Option<&Path>,
+) -> std::io::Result<()> {
+    if !safe_app_id(app_id) {
+        return Ok(());
+    }
+    if let Some(icon) = icon_png.filter(|path| path.is_file()) {
+        let dir = data_home.join("icons/hicolor/512x512/apps");
+        fs::create_dir_all(&dir)?;
+        fs::copy(icon, dir.join(format!("{app_id}.png")))?;
+    }
+    let dir = data_home.join("applications");
+    let path = dir.join(format!("{app_id}.desktop"));
+    if path.is_file() {
+        let bytes = fs::read(&path)?;
+        if !written_by_flow(&String::from_utf8_lossy(&bytes)) {
+            return Ok(());
+        }
+    }
+    let text = dev_desktop_entry(app_id, name, exe, args);
+    fs::create_dir_all(&dir)?;
+    let temporary = dir.join(format!(".{app_id}.desktop.{}.tmp", std::process::id()));
+    fs::write(&temporary, &text)
+        .and_then(|()| fs::rename(&temporary, &path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&temporary);
+        })
 }
 
 /// The machine name of this host's processor, as Flatpak and AppImage name
@@ -1184,5 +1308,71 @@ mod tests {
             "Categories=Utility;"
         );
         assert_eq!(desktop_categories(&store()), "Categories=Development;");
+    }
+
+    #[test]
+    fn dev_host_args_pass_the_name_and_a_512_icon() {
+        let dir = std::env::temp_dir().join(format!("flow-host-icon-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&src)
+            .unwrap();
+        let args = dev_host_args("Example", Some(&src), &dir);
+        assert_eq!(args[0], "--name");
+        assert_eq!(args[1], "Example");
+        assert_eq!(args[2], "--icon");
+        let png = image::open(Path::new(args[3].as_os_str())).unwrap();
+        assert_eq!((png.width(), png.height()), (512, 512));
+        assert_eq!(dev_host_args("Example", None, &dir).len(), 2);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_development_identity_writes_the_icon_and_skips_a_foreign_entry() {
+        let root = std::env::temp_dir().join(format!("flow-dev-id-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let icon = root.join("icon.png");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&icon, b"png").unwrap();
+        let exe = Path::new("/opt/flow/flow-gpui-host");
+        install_dev_identity(
+            &root,
+            "com.example.app",
+            "Example",
+            exe,
+            &["--name".into(), "Example".into()],
+            Some(&icon),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(root.join("icons/hicolor/512x512/apps/com.example.app.png")).unwrap(),
+            b"png"
+        );
+        let desktop =
+            fs::read_to_string(root.join("applications/com.example.app.desktop")).unwrap();
+        assert!(desktop.contains("Name=Example\n"), "{desktop}");
+        assert!(desktop.contains("Icon=com.example.app\n"), "{desktop}");
+        assert!(
+            desktop.contains("StartupWMClass=com.example.app\n"),
+            "{desktop}"
+        );
+        assert!(desktop.contains("NoDisplay=true\n"), "{desktop}");
+        assert!(desktop.contains("X-FLOW-Generated=true\n"), "{desktop}");
+        let foreign = root.join("applications/com.example.kept.desktop");
+        fs::write(&foreign, "[Desktop Entry]\nName=Kept\n").unwrap();
+        install_dev_identity(&root, "com.example.kept", "Nope", exe, &[], None).unwrap();
+        assert_eq!(
+            fs::read_to_string(&foreign).unwrap(),
+            "[Desktop Entry]\nName=Kept\n"
+        );
+        install_dev_identity(&root, "../nope", "Nope", exe, &[], None).unwrap();
+        let names: Vec<_> = fs::read_dir(root.join("applications"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 2);
+        fs::remove_dir_all(&root).unwrap();
     }
 }
