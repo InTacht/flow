@@ -45,6 +45,8 @@ pub(crate) struct DevSession {
     /// A Rust app (`flow.json` `"root"`): nothing to bundle, the hosts run
     /// its root; the session serves its assets, its web page and its logs.
     rust_root: bool,
+    /// Loopback inspect attach. Dropped before the dev server.
+    live: Option<crate::visual::LiveAttach>,
 }
 
 /// Where a dev server listens.
@@ -95,6 +97,7 @@ impl DevSession {
         server.serve_files(crate::build::crate_assets().map(|a| (a.path, a.source)));
         server.install_commands(install_commands(&app_dir));
         server.set_limits(limits.map(|l| l.to_string()));
+        server.inspect_session();
         // Browsers too, when there is a web runtime to serve (`flow run
         // --target web` builds it in a checkout).
         let rust_root = crate::rust_app::is_root(&entry);
@@ -103,11 +106,14 @@ impl DevSession {
                 crate::web::with_page_host(crate::web::dev_host(&runtime, rust_root)?, &entry)?;
             server.serve_web(page, files);
         }
+        let live =
+            crate::visual::start_live(&entry, server.step_port(), Arc::clone(&devices.journal))?;
         let session = DevSession {
             entry,
             src_dir,
             watch_ignored,
             release,
+            live: Some(live),
             server,
             devices,
             hot: Default::default(),
@@ -167,6 +173,9 @@ impl DevSession {
     pub(crate) fn print_urls(&self) {
         let port = self.server.local_addr().port();
         ui::note(format!("dev server {}", self.local_url()));
+        if let Some(live) = &self.live {
+            ui::detail(format!("inspect {}", live.addr()));
+        }
         let web = self.server.serves_web();
         if web {
             ui::detail(format!("browsers: {}", self.web_url()));
@@ -415,6 +424,8 @@ struct Devices {
     connected: Mutex<Vec<String>>,
     /// The session ends.
     closing: AtomicBool,
+    /// Console and runtime lines for `flow inspect logs`.
+    journal: Arc<Mutex<Vec<crate::visual::JournalLine>>>,
 }
 
 impl Devices {
@@ -464,6 +475,13 @@ impl Devices {
                     several,
                 };
                 logger::device(&device, log.level, &log.target, &log.message);
+                self.journal.lock().unwrap_or_else(|e| e.into_inner()).push(
+                    crate::visual::JournalLine {
+                        level: format!("{:?}", log.level).to_ascii_lowercase(),
+                        target: log.target,
+                        message: log.message,
+                    },
+                );
             }
             // Only a test session's traced app sends its batches.
             ClientEvent::Trace { .. } => {}

@@ -18,6 +18,7 @@ use std::{
 
 use anyhow::{Context as _, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+use serde::Serialize;
 use sha2::{Digest as _, Sha512};
 
 use crate::rust_app::RustApp;
@@ -73,11 +74,61 @@ const TSC: &str = if cfg!(windows) {
     "package/lib/tsc"
 };
 
+/// How `flow check` prints its result.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CheckFormat {
+    /// The compiler's own text.
+    #[default]
+    Human,
+    /// One JSON document: `diagnostics` and `summary`.
+    Json,
+}
+
+/// One diagnostic in [`CheckFormat::Json`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Diagnostic {
+    /// Source file, when the compiler named one.
+    pub file: Option<String>,
+    /// 1-based line.
+    pub line: Option<u32>,
+    /// 1-based column.
+    pub column: Option<u32>,
+    /// `error` or `warning`.
+    pub severity: String,
+    /// `TS2322` and the like, when present.
+    pub code: Option<String>,
+    /// The message.
+    pub message: String,
+}
+
+/// The JSON document `flow check --format json` prints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct CheckReport {
+    /// Diagnostics, in the compiler's order.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Counts.
+    pub summary: CheckSummary,
+}
+
+/// [`CheckReport::summary`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct CheckSummary {
+    /// Errors.
+    pub errors: usize,
+    /// Warnings.
+    pub warnings: usize,
+}
+
 /// Type checks the app of `entry` (its directory's `tsconfig.json`, with
 /// the `.flow/types` and `.flow/tsconfig.json` the command line wrote
 /// before) and fails on errors; warns when the `tsconfig.json` does not
 /// extend `.flow/tsconfig.json` (one the app changed, from before it did).
-pub(crate) fn check(entry: &Path, tsc: Option<&Path>, args: &[String]) -> anyhow::Result<()> {
+pub(crate) fn check(
+    entry: &Path,
+    tsc: Option<&Path>,
+    args: &[String],
+    format: CheckFormat,
+) -> anyhow::Result<()> {
     let dir = dunce::canonicalize(entry)?
         .parent()
         .context("entry has no directory")?
@@ -102,6 +153,14 @@ pub(crate) fn check(entry: &Path, tsc: Option<&Path>, args: &[String]) -> anyhow
         Some(tsc) => tsc.to_path_buf(),
         None => typescript()?,
     };
+    if format == CheckFormat::Json {
+        let report = check_report(&tsc, &dir, args)?;
+        println!("{}", serde_json::to_string(&report)?);
+        if report.summary.errors > 0 {
+            bail!("type check failed ({} errors)", report.summary.errors);
+        }
+        return Ok(());
+    }
     let status = Command::new(&tsc)
         .arg("-p")
         .arg(&dir)
@@ -114,6 +173,123 @@ pub(crate) fn check(entry: &Path, tsc: Option<&Path>, args: &[String]) -> anyhow
     }
     log::info!("no type errors in {}", dir.display());
     Ok(())
+}
+
+pub(crate) fn check_report(tsc: &Path, dir: &Path, args: &[String]) -> anyhow::Result<CheckReport> {
+    let mut command = Command::new(tsc);
+    command
+        .arg("-p")
+        .arg(dir)
+        .arg("--noEmit")
+        .arg("--pretty")
+        .arg("false");
+    command.args(args.iter().filter(|arg| arg.as_str() != "--pretty"));
+    let output = command
+        .output()
+        .with_context(|| format!("run {}", tsc.display()))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut diagnostics = parse_diagnostics(&text);
+    if !output.status.success() && diagnostics.is_empty() {
+        let message = text.trim();
+        if !message.is_empty() {
+            diagnostics.push(Diagnostic {
+                file: None,
+                line: None,
+                column: None,
+                severity: "error".into(),
+                code: None,
+                message: message.to_owned(),
+            });
+        }
+    }
+    Ok(report_of(diagnostics))
+}
+
+pub(crate) fn report_of(diagnostics: Vec<Diagnostic>) -> CheckReport {
+    let errors = diagnostics.iter().filter(|d| d.severity == "error").count();
+    let warnings = diagnostics
+        .iter()
+        .filter(|d| d.severity == "warning")
+        .count();
+    CheckReport {
+        diagnostics,
+        summary: CheckSummary { errors, warnings },
+    }
+}
+
+/// Pulls `tsc --pretty false` lines (and the `file:line:col - error` form)
+/// into diagnostics.
+pub(crate) fn parse_diagnostics(text: &str) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(diag) = parse_paren(line).or_else(|| parse_colon(line)) {
+            out.push(diag);
+        }
+    }
+    out
+}
+
+fn parse_paren(line: &str) -> Option<Diagnostic> {
+    let (file, rest) = line.split_once('(')?;
+    let (pos, rest) = rest.split_once("):")?;
+    let (line_no, column) = pos.split_once(',')?;
+    let rest = rest.trim();
+    let (severity, rest) = rest.split_once(' ')?;
+    if severity != "error" && severity != "warning" {
+        return None;
+    }
+    let (code, message) = match rest.split_once(':') {
+        Some((code, message)) if code.starts_with("TS") => {
+            (Some(code.trim().to_owned()), message.trim())
+        }
+        _ => (None, rest),
+    };
+    Some(Diagnostic {
+        file: Some(file.trim().to_owned()),
+        line: line_no.trim().parse().ok(),
+        column: column.trim().parse().ok(),
+        severity: severity.to_owned(),
+        code,
+        message: message.to_owned(),
+    })
+}
+
+fn parse_colon(line: &str) -> Option<Diagnostic> {
+    let (path, rest) = line.split_once(" - ")?;
+    let mut parts = path.rsplitn(3, ':');
+    let column = parts.next()?.trim().parse().ok()?;
+    let line_no = parts.next()?.trim().parse().ok()?;
+    let file = parts.next()?.trim();
+    if file.is_empty() {
+        return None;
+    }
+    let rest = rest.trim();
+    let (severity, rest) = rest.split_once(' ')?;
+    if severity != "error" && severity != "warning" {
+        return None;
+    }
+    let (code, message) = match rest.split_once(':') {
+        Some((code, message)) if code.starts_with("TS") => {
+            (Some(code.trim().to_owned()), message.trim())
+        }
+        _ => (None, rest),
+    };
+    Some(Diagnostic {
+        file: Some(file.to_owned()),
+        line: Some(line_no),
+        column: Some(column),
+        severity: severity.to_owned(),
+        code,
+        message: message.to_owned(),
+    })
 }
 
 /// Checks the crates of `app` with `cargo check --all-targets` (their
@@ -148,6 +324,11 @@ pub(crate) fn has_typescript(entry: &Path) -> bool {
         || entry
             .parent()
             .is_some_and(|dir| dir.join("tsconfig.json").is_file())
+}
+
+/// The `tsc` of [`TYPESCRIPT`], downloaded into the cache the first time.
+pub(crate) fn typescript_path() -> anyhow::Result<PathBuf> {
+    typescript()
 }
 
 /// The `tsc` of [`TYPESCRIPT`], downloaded into the cache the first time.
@@ -238,6 +419,28 @@ mod tests {
         let hello = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
         assert!(super::verify(b"hello", hello).is_ok());
         assert!(super::verify(b"hellO", hello).is_err());
+    }
+
+    #[test]
+    fn json_diagnostics_keep_file_code_and_summary() {
+        let text = "\
+src/App.tsx(12,5): error TS2322: Type 'string' is not assignable to type 'number'.
+src/App.tsx:4:1 - warning TS6133: 'unused' is declared but its value is never read.
+";
+        let report = super::report_of(super::parse_diagnostics(text));
+        assert_eq!(report.diagnostics.len(), 2);
+        assert_eq!(report.diagnostics[0].file.as_deref(), Some("src/App.tsx"));
+        assert_eq!(report.diagnostics[0].line, Some(12));
+        assert_eq!(report.diagnostics[0].column, Some(5));
+        assert_eq!(report.diagnostics[0].severity, "error");
+        assert_eq!(report.diagnostics[0].code.as_deref(), Some("TS2322"));
+        assert!(report.diagnostics[0].message.contains("not assignable"));
+        assert_eq!(report.diagnostics[1].severity, "warning");
+        assert_eq!(report.summary.errors, 1);
+        assert_eq!(report.summary.warnings, 1);
+        let json = serde_json::to_value(&report).unwrap();
+        assert!(json["diagnostics"].is_array());
+        assert_eq!(json["summary"]["errors"], 1);
     }
 
     #[test]

@@ -156,6 +156,9 @@ struct Shared {
     on_event: Box<dyn Fn(ClientEvent) + Send + Sync>,
     /// A test session ([`DevServer::test_session`]).
     test: AtomicBool,
+    /// Live inspect on `flow run` / `flow dev`: hosts take steps, and the
+    /// app keeps its own storage, network and clock ([`DevServer::inspect_session`]).
+    inspect_only: AtomicBool,
     /// The connected hosts that take test steps, oldest first: their
     /// connection's id and what sends it a message.
     testers: Mutex<Vec<(u64, tokio::sync::mpsc::UnboundedSender<ServerMessage>)>>,
@@ -234,6 +237,7 @@ impl DevServer {
             clients: AtomicUsize::new(0),
             on_event: Box::new(on_event),
             test: AtomicBool::new(false),
+            inspect_only: AtomicBool::new(false),
             testers: Mutex::default(),
             steps: Mutex::default(),
             next_step: AtomicU64::new(1),
@@ -332,6 +336,21 @@ impl DevServer {
         self.shared.test.store(true, Ordering::Relaxed);
     }
 
+    /// Live inspect on `flow run` / `flow dev`. Hosts take steps, as in a
+    /// test session, and keep the app's own storage, network and clock.
+    pub fn inspect_session(&self) {
+        self.shared.test.store(true, Ordering::Relaxed);
+        self.shared.inspect_only.store(true, Ordering::Relaxed);
+    }
+
+    /// A cloneable port for [`DevServer::step`], for a loopback attach
+    /// listener that outlives a borrow of this server.
+    pub fn step_port(&self) -> StepPort {
+        StepPort {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
     /// The storage a test session's app starts with, in place of its own
     /// (hosts connecting from now on).
     pub fn set_test_storage(&self, entries: Vec<(String, String)>) {
@@ -371,54 +390,7 @@ impl DevServer {
     /// query gives (`null` for actions), or why it failed. Blocks: call it
     /// off the server's threads.
     pub fn step(&self, step: TestStep, timeout: Duration) -> Result<serde_json::Value, String> {
-        let shared = &self.shared;
-        let (connection, host) = shared
-            .testers
-            .lock()
-            .expect("testers lock")
-            .last()
-            .cloned()
-            .ok_or("no host that takes test steps is connected")?;
-        let id = shared.next_step.fetch_add(1, Ordering::Relaxed);
-        let message = ServerMessage::Step { id, step };
-        // A host closes the connection on a message larger than it takes.
-        let size = encoded_size(&message);
-        if size > MAX_MESSAGE_SIZE {
-            return Err(format!(
-                "the step is {} MiB encoded, more than the {} MiB a message to the host carries",
-                size.div_ceil(1 << 20),
-                MAX_MESSAGE_SIZE >> 20
-            ));
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        shared
-            .steps
-            .lock()
-            .expect("steps lock")
-            .insert(id, (connection, tx));
-        if host.send(message).is_err() {
-            shared.steps.lock().expect("steps lock").remove(&id);
-            return Err("the host left".into());
-        }
-        let outcome = rx.recv_timeout(timeout);
-        shared.steps.lock().expect("steps lock").remove(&id);
-        match outcome {
-            Ok(StepOutcome::Done { value }) => Ok(value),
-            Ok(StepOutcome::Failed { message }) => Err(message),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(format!(
-                "the host did not take the step in {} s",
-                timeout.as_secs_f64()
-            )),
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) if size > OLD_HOST_FRAME_SIZE => {
-                Err(format!(
-                    "the host left while taking a {} MiB step (hosts built with an older flow take \
-                     at most {} MiB)",
-                    size.div_ceil(1 << 20),
-                    OLD_HOST_FRAME_SIZE >> 20
-                ))
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("the host left".into()),
-        }
+        step_on(&self.shared, step, timeout)
     }
 
     /// Announces that a rebuild started.
@@ -797,6 +769,78 @@ pub(crate) fn address_host(host: &str) -> bool {
 }
 
 /// The name or address of a `Host` without its port: `[::1]:80` → `::1`,
+/// A cloneable handle to [`DevServer::step`].
+#[derive(Clone)]
+pub struct StepPort {
+    shared: Arc<Shared>,
+}
+
+impl StepPort {
+    /// Whether a host that takes test steps is connected.
+    pub fn has_tester(&self) -> bool {
+        !self.shared.testers.lock().expect("testers lock").is_empty()
+    }
+
+    /// [`DevServer::step`] through this port.
+    pub fn step(&self, step: TestStep, timeout: Duration) -> Result<serde_json::Value, String> {
+        step_on(&self.shared, step, timeout)
+    }
+}
+
+fn step_on(
+    shared: &Shared,
+    step: TestStep,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
+    let (connection, host) = shared
+        .testers
+        .lock()
+        .expect("testers lock")
+        .last()
+        .cloned()
+        .ok_or("no host that takes test steps is connected")?;
+    let id = shared.next_step.fetch_add(1, Ordering::Relaxed);
+    let message = ServerMessage::Step { id, step };
+    // A host closes the connection on a message larger than it takes.
+    let size = encoded_size(&message);
+    if size > MAX_MESSAGE_SIZE {
+        return Err(format!(
+            "the step is {} MiB encoded, more than the {} MiB a message to the host carries",
+            size.div_ceil(1 << 20),
+            MAX_MESSAGE_SIZE >> 20
+        ));
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    shared
+        .steps
+        .lock()
+        .expect("steps lock")
+        .insert(id, (connection, tx));
+    if host.send(message).is_err() {
+        shared.steps.lock().expect("steps lock").remove(&id);
+        return Err("the host left".into());
+    }
+    let outcome = rx.recv_timeout(timeout);
+    shared.steps.lock().expect("steps lock").remove(&id);
+    match outcome {
+        Ok(StepOutcome::Done { value }) => Ok(value),
+        Ok(StepOutcome::Failed { message }) => Err(message),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(format!(
+            "the host did not take the step in {} s",
+            timeout.as_secs_f64()
+        )),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) if size > OLD_HOST_FRAME_SIZE => {
+            Err(format!(
+                "the host left while taking a {} MiB step (hosts built with an older flow take \
+                 at most {} MiB)",
+                size.div_ceil(1 << 20),
+                OLD_HOST_FRAME_SIZE >> 20
+            ))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err("the host left".into()),
+    }
+}
+
 /// `127.0.0.1:80` → `127.0.0.1`, `localhost` → `localhost`; `None` for an
 /// IPv6 address with anything but a port after it.
 fn host_name(host: &str) -> Option<&str> {
@@ -880,7 +924,8 @@ async fn serve_client(mut socket: WebSocket, shared: Arc<Shared>) -> Result<(), 
     let (step_tx, mut steps) = tokio::sync::mpsc::unbounded_channel();
     let testing = tests && shared.test.load(Ordering::Relaxed);
     let _tester = testing.then(|| Tester::new(&shared, step_tx.clone()));
-    if testing {
+    // Live inspect keeps the app's own storage, network and clock.
+    if testing && !shared.inspect_only.load(Ordering::Relaxed) {
         // Before the first bundle: what the app starts with.
         let storage = shared.test_storage.lock().expect("storage lock").clone();
         let trace = shared.test_trace.load(Ordering::Relaxed);

@@ -1427,6 +1427,9 @@ pub struct AccessibilityNode {
     /// Its `accessibilityDescription`.
     #[prop(skip_none)]
     pub description: Option<String>,
+    /// Its `testID`.
+    #[prop(skip_none)]
+    pub test_id: Option<String>,
     /// The views inside it with a role or a label, in tree order.
     pub children: Vec<AccessibilityNode>,
 }
@@ -1446,6 +1449,7 @@ impl From<flow_dev::protocol::AccessibilityNode> for AccessibilityNode {
             value: n.value,
             level: n.level,
             description: n.description,
+            test_id: n.test_id,
             children: n.children.into_iter().map(Self::from).collect(),
         }
     }

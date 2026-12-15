@@ -35,6 +35,8 @@ mod drag;
 #[cfg(feature = "js")]
 mod driver;
 mod failure;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod inspect;
 // An engine on a thread of its own: not in WebAssembly, where only the
 // agent's model runs (the web's page).
 #[cfg(not(target_arch = "wasm32"))]
@@ -83,7 +85,7 @@ pub use self::{
     drag::DragOptions,
     failure::{SCREEN_TEXT_LIMIT, screen_texts},
     root::{RootProps, WindowedRoot, WindowedRootWith, windowed_root, windowed_root_with},
-    screen::{LayoutNode, LayoutScroll, LayoutText, Pick, Screen},
+    screen::{LayoutNode, LayoutScroll, LayoutText, Pick, Screen, TreeNode},
     storage::MemoryStorage,
 };
 #[cfg(feature = "js")]

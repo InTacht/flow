@@ -12,6 +12,8 @@
 
 pub mod protocol;
 
+#[cfg(feature = "server")]
+mod attach;
 #[cfg(feature = "client")]
 mod client;
 #[cfg(feature = "server")]
@@ -23,6 +25,10 @@ mod site;
 pub use crate::client::{DevClient, DevEvent, HostInfo};
 #[cfg(feature = "server")]
 pub use crate::{
-    server::{AppInfo, ClientEvent, ClientLog, DevServer},
+    attach::{
+        AttachReply, AttachRequest, AttachServer, Discovery, call, parse_addr, read_discovery,
+        write_discovery,
+    },
+    server::{AppInfo, ClientEvent, ClientLog, DevServer, StepPort},
     site::SiteServer,
 };

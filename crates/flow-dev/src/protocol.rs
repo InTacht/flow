@@ -497,6 +497,9 @@ pub struct AccessibilityNode {
     pub level: Option<u32>,
     /// Its `accessibilityDescription`.
     pub description: Option<String>,
+    /// Its `testID`, when the view has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_id: Option<String>,
     /// The nodes inside it, in tree order.
     pub children: Vec<AccessibilityNode>,
 }

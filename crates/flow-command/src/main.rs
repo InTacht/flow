@@ -16,8 +16,10 @@ mod dev_port;
 mod entry;
 mod flowm;
 mod init;
+mod inspect;
 mod linux_store;
 mod logger;
+mod mcp;
 mod module_meta;
 mod msix;
 mod native;
@@ -31,6 +33,7 @@ mod publish_windows;
 mod run;
 mod runtime;
 mod rust_app;
+mod screenshot;
 mod self_update;
 mod sign;
 mod store;
@@ -42,6 +45,7 @@ mod test_web;
 mod toolchain;
 mod ui;
 mod updater;
+mod visual;
 mod web;
 mod windows;
 
@@ -91,6 +95,16 @@ pub(crate) fn set_app_sets(app: Vec<SetDescription>) {
         .chain(app)
         .collect();
     *UI_SETS.write().unwrap_or_else(|e| e.into_inner()) = Some(sets);
+}
+
+/// `flow check --format`.
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum OutputFormat {
+    /// The compiler's own text.
+    #[default]
+    Human,
+    /// A JSON diagnostics array and summary.
+    Json,
 }
 
 #[derive(Parser)]
@@ -253,7 +267,80 @@ enum Command {
         /// Further arguments for `tsc` (after `--`).
         #[arg(last = true)]
         args: Vec<String>,
+        /// `human` prints the compiler's text. `json` prints a diagnostics
+        /// array and a summary for agents and CI.
+        #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
+        format: OutputFormat,
     },
+    /// Write a PNG of an app. Headless unless `--target` or `--attach`.
+    Screenshot {
+        /// The app entry. Omit it with `--attach`.
+        #[arg(required_unless_present = "attach")]
+        entry: Option<PathBuf>,
+        /// Run on this platform's development host instead of headless.
+        #[arg(long, value_enum)]
+        target: Option<run::Target>,
+        /// `light`, `dark`, or `light,dark` (one PNG each).
+        #[arg(long)]
+        scheme: Option<String>,
+        /// Viewport in points, `WxH`.
+        #[arg(long, value_name = "WxH")]
+        viewport: Option<String>,
+        /// Attach to a running `flow run` / `flow dev` session.
+        /// Omit the address to use the one session on this machine.
+        #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "ADDR")]
+        attach: Option<String>,
+        /// Where to write the PNG. Two schemes write `<name>-light.png`
+        /// and `<name>-dark.png` beside it.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Seek the clock and write one contact sheet of that many
+        /// milliseconds, one frame per `--step`.
+        #[arg(long, value_name = "MS")]
+        filmstrip: Option<u64>,
+        /// Milliseconds between filmstrip frames (default 100).
+        #[arg(long, value_name = "MS")]
+        step: Option<u64>,
+    },
+    /// Read or drive an app: tree, layout, state, press, type, scroll,
+    /// hover, clock, prefer, logs, perf.
+    Inspect {
+        /// Attach to a running session. Omit the address to discover it.
+        #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "ADDR")]
+        attach: Option<String>,
+        /// Compact JSON on stdout.
+        #[arg(long)]
+        json: bool,
+        /// `<entry> <op>`, or just `<op>` with `--attach`.
+        #[arg(required = true, num_args = 1..=2, value_name = "ENTRY OP")]
+        args: Vec<String>,
+        /// Selector for layout, press, type, scroll and hover.
+        #[arg(long)]
+        selector: Option<String>,
+        /// Text for type.
+        #[arg(long)]
+        text: Option<String>,
+        /// Points for scroll.
+        #[arg(long)]
+        distance: Option<f32>,
+        /// Milliseconds for clock advance.
+        #[arg(long)]
+        ms: Option<u64>,
+        /// Clock action: pause, advance, settle, resume.
+        #[arg(long)]
+        action: Option<String>,
+        /// `light` or `dark` for prefer.
+        #[arg(long)]
+        scheme: Option<String>,
+        /// `WxH` for prefer.
+        #[arg(long, value_name = "WxH")]
+        viewport: Option<String>,
+        /// prefer reduced motion.
+        #[arg(long)]
+        reduced_motion: Option<bool>,
+    },
+    /// JSON-RPC 2.0 MCP server on stdin and stdout.
+    Mcp,
     /// Run an app in this system’s native host with hot reload.
     Dev {
         /// The entry module, or the app's directory (default: the current one),
@@ -806,7 +893,10 @@ impl Command {
             | Command::Certify { .. }
             | Command::Verify { .. }
             | Command::Symbolicate { .. }
-            | Command::Revoke { .. } => None,
+            | Command::Revoke { .. }
+            | Command::Screenshot { .. }
+            | Command::Inspect { .. }
+            | Command::Mcp => None,
         }
     }
 }
@@ -1116,7 +1206,70 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             release,
             split,
         } => build::build(&entry, &out, release, split),
-        Command::Check { entry, tsc, args } => check::check(&entry, tsc.as_deref(), &args),
+        Command::Check {
+            entry,
+            tsc,
+            args,
+            format,
+        } => check::check(
+            &entry,
+            tsc.as_deref(),
+            &args,
+            match format {
+                OutputFormat::Human => check::CheckFormat::Human,
+                OutputFormat::Json => check::CheckFormat::Json,
+            },
+        ),
+        Command::Screenshot {
+            entry,
+            target,
+            scheme,
+            viewport,
+            attach,
+            out,
+            filmstrip,
+            step,
+        } => screenshot::screenshot(screenshot::ScreenshotArgs {
+            entry: entry.as_deref(),
+            target,
+            scheme: scheme.as_deref(),
+            viewport: viewport.as_deref(),
+            attach: attach.as_deref(),
+            out: out.as_deref(),
+            filmstrip,
+            step,
+        }),
+        Command::Inspect {
+            attach,
+            json,
+            args,
+            selector,
+            text,
+            distance,
+            ms,
+            action,
+            scheme,
+            viewport,
+            reduced_motion,
+        } => {
+            let (entry, op) = inspect::split_args(attach.is_some(), &args)?;
+            let entry = entry.map(std::path::PathBuf::from);
+            inspect::inspect(inspect::InspectArgs {
+                entry: entry.as_deref(),
+                attach: attach.as_deref(),
+                json,
+                op: &op,
+                selector: selector.as_deref(),
+                text: text.as_deref(),
+                distance,
+                ms,
+                action: action.as_deref(),
+                scheme: scheme.as_deref(),
+                viewport: viewport.as_deref(),
+                reduced_motion,
+            })
+        }
+        Command::Mcp => mcp::serve(),
         Command::Test {
             path,
             entry,

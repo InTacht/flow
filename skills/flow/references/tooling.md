@@ -105,6 +105,35 @@ echo 'await app.press("Add")' | flow test App.tsx --trace --target ios   # the s
 
 `perf commit: 10 ops, 151µs (list js 2µs), 8 mount items, 27 nodes` is one commit. Use `--trace` to see which native views a change creates or updates: a press that recreates a list means a binding is wrong. In Rust, set `EngineConfig::trace = true` and call `app.observe(..)`. `--limits` (TSX) runs the app under an embedding host's limits: `--limits memory=128MB,call=500ms`.
 
+## Agent inspection
+
+`flow run` and `flow dev` keep a loopback inspect session on `127.0.0.1` and write a discovery record. `flow screenshot`, `flow inspect`, and `flow mcp` attach to that session with `--attach` (no address when only one session is running, or `--attach 127.0.0.1:PORT`). The app stays up. No cold restart.
+
+```sh
+flow check --format json          # diagnostics array plus summary; default format stays human
+flow inspect examples/starter tree --json
+flow inspect examples/starter layout --selector id:name
+flow inspect examples/starter state
+flow inspect examples/starter press --selector Save
+flow inspect examples/starter type --selector id:name --text Ada
+flow inspect examples/starter scroll --selector id:list --distance 200
+flow inspect examples/starter hover --selector Save
+flow inspect examples/starter clock --action advance --ms 500
+flow inspect examples/starter prefer --scheme dark --viewport 390x844
+flow inspect examples/starter logs
+flow inspect examples/starter perf
+flow inspect --attach tree --json
+
+flow screenshot examples/starter --out shot.png
+flow screenshot examples/starter --scheme light,dark --viewport 390x844
+flow screenshot examples/starter --filmstrip 400 --step 100 --out film.png
+flow screenshot --attach --out live.png
+
+flow mcp                          # JSON-RPC 2.0 on stdin/stdout
+```
+
+`tree` is the semantic tree: accessibility fields and `testID`. `logs` includes console lines, runtime warnings, and UI-thread stalls longer than 16 ms. `perf` is commit timings and mount op counts. `clock` is `pause`, `advance`, `settle`, `resume` on a seekable clock. `--filmstrip` seeks that clock and writes one PNG contact sheet. `--scheme light,dark` writes both PNGs. `flow mcp` tools are `screenshot` (inline base64 PNG image block plus metadata), `inspect`, and `check`.
+
 ## Platforms and prerequisites
 
 Each desktop packages only on itself. Phones are reached from a computer.

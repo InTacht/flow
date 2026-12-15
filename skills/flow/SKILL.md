@@ -66,6 +66,7 @@ app, honor the requested mode; otherwise use the table above. A TSX app gains Ru
 adding a flowm crate in `ext/` ([mixed.md](references/mixed.md)); a Rust app can gain TSX
 later, because it already has a `#[native_module]`. [tooling.md](references/tooling.md)
 covers the commands, debugging, platforms, capabilities, packaging and updates in all three.
+For a visible change, also use `flow screenshot` (light and dark, or `--filmstrip`), `flow inspect` (`tree`, `layout`, `state`, `logs`, `perf`), `flow check --format json`, and `flow mcp`. `--attach` talks to the loopback session `flow run` / `flow dev` already opened.
 
 **The rule of every mode: a component runs once, and only the bindings that read a
 changed signal run again.** A value read in a component body is a snapshot.

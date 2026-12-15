@@ -458,6 +458,8 @@ pub struct AccessibilityNode {
     pub level: Option<u32>,
     /// Its `accessibilityDescription`.
     pub description: Option<String>,
+    /// Its `testID`.
+    pub test_id: Option<String>,
     /// The views inside it that have a role or a label, in tree order.
     pub children: Vec<AccessibilityNode>,
 }
@@ -1287,6 +1289,7 @@ impl Screen {
                 value: v.value_text.as_deref().map(str::to_owned),
                 level: v.level,
                 description: v.description.as_deref().map(str::to_owned),
+                test_id: v.test_id.as_deref().map(str::to_owned),
                 children: Vec::new(),
             },
             None => AccessibilityNode::default(),
@@ -3727,6 +3730,105 @@ impl Screen {
     }
 }
 
+/// One view in [`Screen::semantic_tree`]: layout, accessibility and `testID`.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct TreeNode {
+    /// The view's id. The root is 0.
+    pub id: u32,
+    /// Its kind (`view`, `text`, `input`, ...), or `root`.
+    pub kind: String,
+    /// Its `testID`.
+    pub test_id: Option<String>,
+    /// Its accessibility role, absent without one.
+    pub role: Option<String>,
+    /// Its `accessibilityLabel`.
+    pub label: Option<String>,
+    /// Its accessible name.
+    pub name: String,
+    /// Its text, for a text or input.
+    pub text: Option<String>,
+    /// Left edge in the root's points.
+    pub x: f32,
+    /// Top edge in the root's points.
+    pub y: f32,
+    /// Width in points.
+    pub width: f32,
+    /// Height in points.
+    pub height: f32,
+    /// It or a view around it is hidden.
+    pub hidden: bool,
+    /// It takes no presses.
+    pub disabled: bool,
+    /// It is selected.
+    pub selected: bool,
+    /// The views inside it, in tree order.
+    pub children: Vec<TreeNode>,
+}
+
+impl Screen {
+    /// The full tree on screen: every laid-out view, with its accessibility
+    /// fields and `testID`. The root holds the top views.
+    pub fn semantic_tree(&self) -> TreeNode {
+        let nodes = self.layout_nodes();
+        let mut kids: HashMap<NodeId, Vec<usize>> = HashMap::new();
+        for (index, node) in nodes.iter().enumerate() {
+            kids.entry(node.parent).or_default().push(index);
+        }
+        self.tree_node(&nodes, &kids, None, ROOT)
+    }
+
+    fn tree_node(
+        &self,
+        nodes: &[LayoutNode],
+        kids: &HashMap<NodeId, Vec<usize>>,
+        index: Option<usize>,
+        id: NodeId,
+    ) -> TreeNode {
+        let (kind, test_id, bounds, hidden) = if let Some(index) = index {
+            let node = &nodes[index];
+            (
+                format!("{:?}", node.kind).to_ascii_lowercase(),
+                node.test_id.as_ref().map(|id| id.to_string()),
+                node.bounds,
+                node.hidden,
+            )
+        } else {
+            ("root".to_owned(), None, Bounds::default(), false)
+        };
+        let view = self.nodes.get(&id).filter(|_| id != ROOT);
+        let mut children = Vec::new();
+        if let Some(list) = kids.get(&id) {
+            for &child in list {
+                children.push(self.tree_node(nodes, kids, Some(child), nodes[child].id));
+            }
+        }
+        TreeNode {
+            id,
+            kind,
+            test_id: test_id.or_else(|| view.and_then(|v| v.test_id.as_deref().map(str::to_owned))),
+            role: view.and_then(|v| {
+                (v.role != AccessibilityRole::None).then(|| v.role.js_name().to_owned())
+            }),
+            label: view.and_then(|v| v.label.as_deref().map(str::to_owned)),
+            name: if id == ROOT {
+                String::new()
+            } else {
+                self.name(id)
+            },
+            text: view.and_then(|v| v.text.clone()),
+            x: bounds.origin.x.0,
+            y: bounds.origin.y.0,
+            width: bounds.size.width.0,
+            height: bounds.size.height.0,
+            hidden,
+            disabled: view.is_some_and(|v| v.disabled),
+            selected: view.is_some_and(|v| v.selected),
+            children,
+        }
+    }
+}
+
 /// A [`ViewLayout`] as the test protocol carries it.
 #[cfg(any(feature = "agent", feature = "js"))]
 pub(crate) fn protocol_layout(l: ViewLayout) -> flow_dev::protocol::ViewLayout {
@@ -3766,6 +3868,7 @@ pub(crate) fn protocol_accessibility(
     out.value = n.value;
     out.level = n.level;
     out.description = n.description;
+    out.test_id = n.test_id;
     out.children = n.children.into_iter().map(protocol_accessibility).collect();
     out
 }
