@@ -67,6 +67,9 @@ impl MountSink for MainThreadSink {
         if let Some(model) = &*self.test_model.lock().unwrap_or_else(|e| e.into_inner()) {
             model.apply(&batch);
         }
+        if batch.items.is_empty() {
+            return;
+        }
         let mounter = self.mounter.clone();
         DispatchQueue::main().exec_async(move || {
             let mtm = MainThreadMarker::new().expect("main queue runs on the main thread");

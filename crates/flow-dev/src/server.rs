@@ -17,6 +17,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::get,
+    serve::ListenerExt,
 };
 use tokio::sync::broadcast;
 
@@ -259,7 +260,9 @@ impl DevServer {
             .route(WS_PATH, get(upgrade))
             .with_state(shared.clone());
         runtime.spawn(async move {
-            if let Err(err) = axum::serve(listener, app).await {
+            // Small hot-reload and test frames would otherwise wait on Nagle
+            // for the peer's delayed ACK, about 40 ms on Linux.
+            if let Err(err) = axum::serve(listener.tap_io(tcp_nodelay), app).await {
                 log::error!("dev server stopped: {err}");
             }
         });
@@ -1284,9 +1287,31 @@ async fn send_event(
     }
 }
 
+/// Sends each write at once. Hot-reload and test frames are a header and a
+/// short body, so with Nagle the last segment waited for the client's
+/// delayed ACK, about 40 ms on Linux, once per response.
+pub(crate) fn tcp_nodelay(stream: &mut tokio::net::TcpStream) {
+    if let Err(err) = stream.set_nodelay(true) {
+        log::debug!("TCP_NODELAY not set: {err}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::{HeaderMap, HeaderValue, Method, Uri, header};
+
+    #[tokio::test]
+    async fn dev_server_accept_disables_nagle() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let connected = std::net::TcpStream::connect(addr).unwrap();
+        let (mut accepted, _) = listener.accept().await.unwrap();
+        super::tcp_nodelay(&mut accepted);
+        assert!(accepted.nodelay().unwrap());
+        // The accepted socket's option is its own. The client sets its side
+        // when it connects (`client::session`, `attach::call`).
+        let _ = connected;
+    }
 
     fn wants_page(method: Method, path: &str, accept: &str) -> bool {
         let mut headers = HeaderMap::new();

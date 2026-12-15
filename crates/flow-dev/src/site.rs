@@ -8,6 +8,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Redirect, Response},
+    serve::ListenerExt,
 };
 
 /// Serves the files of a directory over HTTP until dropped. Files with a
@@ -69,7 +70,7 @@ impl SiteServer {
         let addr = listener.local_addr()?;
         let app = Router::new().fallback(file).with_state(site);
         runtime.spawn(async move {
-            if let Err(err) = axum::serve(listener, app).await {
+            if let Err(err) = axum::serve(listener.tap_io(crate::server::tcp_nodelay), app).await {
                 log::error!("site server stopped: {err}");
             }
         });

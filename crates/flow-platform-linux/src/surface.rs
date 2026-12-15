@@ -69,6 +69,40 @@ static NEXT_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 /// window shows the frame clock's frame always comes first.
 const LATE: f64 = 0.05;
 
+/// A frame clock [`Surface::answer_before_paint`] runs on, and whether
+/// input came since its last frame.
+type AnsweredClock = (glib::WeakRef<gtk::gdk::FrameClock>, Rc<Cell<bool>>);
+
+/// How long a frame with refresh interval `refresh_us` waits for the engine's
+/// answer to input ([`Surface::answer_before_paint`]).
+///
+/// While animations are ticking (`animating`), the wait stays tight (at most
+/// 3 ms and 40% of the refresh) so the frame still makes its refresh. When
+/// the window is idle, waiting up to 75% of the refresh (clamped to 4 to 6 ms)
+/// lets a click or a key land in the same frame instead of the next one.
+fn answer_budget_for(refresh_us: u64, animating: bool) -> Duration {
+    if animating {
+        let budget = Duration::from_millis(3);
+        if refresh_us == 0 {
+            return budget;
+        }
+        return budget.min(Duration::from_micros(refresh_us * 2 / 5));
+    }
+    if refresh_us == 0 {
+        return Duration::from_millis(6);
+    }
+    Duration::from_micros((refresh_us * 3 / 4).clamp(4_000, 6_000))
+}
+
+/// How long a frame of `clock` waits for the engine's answer to input.
+fn answer_budget(clock: &gtk::gdk::FrameClock, animating: bool) -> Duration {
+    let refresh = clock
+        .current_timings()
+        .map_or(0, |t| t.refresh_interval())
+        .max(0) as u64;
+    answer_budget_for(refresh, animating)
+}
+
 /// Forwards batches from the engine thread to the main thread.
 struct Sink {
     key: u64,
@@ -165,6 +199,12 @@ pub(crate) struct Surface {
     /// The view whose frame clock runs the tick callback
     /// ([`crate::window::tick_root`]), while it runs.
     ticking: RefCell<Option<FlowView>>,
+    /// The frame clocks of the windows the user gave input to, each with
+    /// whether input came since its last frame ([`Surface::input_given`]).
+    answered_clocks: RefCell<Vec<AnsweredClock>>,
+    /// The engine did not answer input within a frame's budget and has not
+    /// yet: frames do not wait for it ([`Surface::answer_before_paint`]).
+    answer_late: Arc<AtomicBool>,
     /// Frame callbacks of the platform's own animations (transitions,
     /// screen transitions, scroll glides), called on every frame until
     /// they are done, each with its deadline ([`Next::At`]; a new one's is
@@ -287,6 +327,8 @@ impl Surface {
             host_tokens: RefCell::new(None),
             js_frame: Cell::new(false),
             ticking: RefCell::new(None),
+            answered_clocks: RefCell::default(),
+            answer_late: Arc::new(AtomicBool::new(false)),
             frame_callbacks: RefCell::default(),
             last_frame: Cell::new(0.0),
             last_run: Cell::new(0.0),
@@ -561,6 +603,69 @@ impl Surface {
         crate::navigation::surface_resized(self, width, height);
         crate::system::surface_resized(self, width, height);
         crate::window::main_resized(self);
+    }
+
+    /// The user gave input on the window whose frames `clock` runs (a
+    /// pointer or key event reached it): that window's next frame waits for
+    /// what the engine makes of it ([`Surface::answer_before_paint`]).
+    /// GDK runs a frame as soon as it has delivered the event, so the
+    /// engine's batch, a fraction of a millisecond later, used to miss that
+    /// frame and wait a whole refresh.
+    pub(crate) fn input_given(self: &Rc<Self>, clock: &gtk::gdk::FrameClock) {
+        if self.testing() {
+            return;
+        }
+        let mut clocks = self.answered_clocks.borrow_mut();
+        clocks.retain(|(c, _)| c.upgrade().is_some());
+        if let Some((_, sent)) = clocks
+            .iter()
+            .find(|(c, _)| c.upgrade().as_ref() == Some(clock))
+        {
+            sent.set(true);
+            return;
+        }
+        let sent = Rc::new(Cell::new(true));
+        clocks.push((clock.downgrade(), sent.clone()));
+        let weak = Rc::downgrade(self);
+        clock.connect_before_paint(move |clock| {
+            if sent.take()
+                && let Some(surface) = weak.upgrade()
+            {
+                surface.answer_before_paint(clock);
+            }
+        });
+    }
+
+    /// Before a frame of a window the user gave input to paints: waits up
+    /// to [`answer_budget`] for the engine to run what came of the input
+    /// and applies the batches it made, so the frame shows the answer.
+    /// An engine that takes longer is not waited for, nor again until it
+    /// has answered.
+    fn answer_before_paint(self: &Rc<Self>, clock: &gtk::gdk::FrameClock) {
+        if self.answer_late.load(Ordering::Acquire) {
+            return;
+        }
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let late = Arc::clone(&self.answer_late);
+        {
+            let control = self.control.borrow();
+            let Some(control) = control.as_ref() else {
+                return;
+            };
+            control.flush(move |_| {
+                late.store(false, Ordering::Release);
+                let _ = tx.send(());
+            });
+        }
+        let budget = answer_budget(clock, self.wants_frames());
+        if rx.recv_timeout(budget).is_err() {
+            self.answer_late.store(true, Ordering::Release);
+            if rx.try_recv().is_err() {
+                return;
+            }
+            self.answer_late.store(false, Ordering::Release);
+        }
+        self.drain();
     }
 
     /// Applies what the engine sent.
@@ -883,6 +988,27 @@ mod tests {
 
     use super::*;
     use crate::gtk_test;
+
+    #[test]
+    fn answer_budget_gives_idle_windows_more_headroom_than_animating_ones() {
+        assert_eq!(
+            answer_budget_for(6_944, true),
+            Duration::from_micros(6_944 * 2 / 5)
+        );
+        assert_eq!(
+            answer_budget_for(6_944, false),
+            Duration::from_micros(6_944 * 3 / 4)
+        );
+        assert_eq!(answer_budget_for(16_667, true), Duration::from_millis(3));
+        assert_eq!(answer_budget_for(16_667, false), Duration::from_millis(6));
+        assert_eq!(
+            answer_budget_for(4_167, true),
+            Duration::from_micros(4_167 * 2 / 5)
+        );
+        assert_eq!(answer_budget_for(4_167, false), Duration::from_millis(4));
+        assert_eq!(answer_budget_for(0, true), Duration::from_millis(3));
+        assert_eq!(answer_budget_for(0, false), Duration::from_millis(6));
+    }
 
     /// Without frames (the root is in no window, as in a hidden one), a
     /// frame callback still runs by its deadline, and one that only draws

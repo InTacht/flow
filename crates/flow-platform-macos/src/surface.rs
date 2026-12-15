@@ -144,6 +144,15 @@ impl Sink {
 
 impl MountSink for Sink {
     fn submit(&self, batch: MountBatch) {
+        if batch.items.is_empty() {
+            // Nothing to paint. A test model still records the commit, on
+            // the main thread, without prerender or a view pass.
+            #[cfg(feature = "dev")]
+            self.send(Message::Batch(batch, None, crate::text::Rasters::default()));
+            #[cfg(not(feature = "dev"))]
+            drop(batch);
+            return;
+        }
         // The texts are painted here, off the main thread, which then only
         // shows them: Core Animation would draw each in its commit.
         let scale = f64::from_bits(self.raster_scale.load(Ordering::Relaxed));
@@ -834,6 +843,10 @@ impl Surface {
     fn handle(self: &Rc<Self>, message: Message, monitor: Option<&PerfMonitor>) -> bool {
         match message {
             Message::Batch(batch, sent, rasters) => {
+                if batch.items.is_empty() {
+                    self.apply(&batch);
+                    return false;
+                }
                 if let (Some(monitor), Some(sent)) = (monitor, sent) {
                     monitor.record_latency(sent.elapsed());
                 }
@@ -897,6 +910,13 @@ impl Surface {
     }
 
     fn apply(self: &Rc<Self>, batch: &MountBatch) {
+        if batch.items.is_empty() {
+            #[cfg(feature = "dev")]
+            if let Some(model) = &*self.test_model.borrow() {
+                model.apply(batch);
+            }
+            return;
+        }
         self.applying.set(true);
         self.apply_batch(batch);
         self.applying.set(false);
@@ -1087,6 +1107,13 @@ impl Surface {
     pub(crate) fn ensure_ticking(self: &Rc<Self>) {
         if !self.wants_frames() {
             if self.perf.borrow().is_none() {
+                // Idle: no animation, scroll glide, or perf overlay. Stop
+                // the link now instead of waiting for its next fire.
+                if let Some(link) = self.link.borrow().as_ref()
+                    && !link.link.isPaused()
+                {
+                    link.link.setPaused(true);
+                }
                 return;
             }
         } else {

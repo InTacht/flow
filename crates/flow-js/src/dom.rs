@@ -1499,6 +1499,24 @@ unsafe extern "C" fn append(
     result.err().unwrap_or(UNDEFINED)
 }
 
+/// Whether `prev` and `value` are the same primitive (bool, number, string,
+/// null, or undefined). NaN matches NaN (`SameValue`). Objects and functions
+/// are never the same here: a handler still binds, and a new object still
+/// decodes.
+fn unchanged_primitive(cx: *mut JsContext, prev: JsValue, value: JsValue) -> bool {
+    // SAFETY: tag checks, then SameValue, which runs no JS.
+    unsafe {
+        let primitive = |v: JsValue| {
+            qjs::JS_IsBool(v)
+                || qjs::JS_IsNumber(v)
+                || qjs::JS_IsString(v)
+                || qjs::JS_IsNull(v)
+                || qjs::JS_IsUndefined(v)
+        };
+        primitive(prev) && primitive(value) && qjs::JS_IsSameValue(cx, prev, value)
+    }
+}
+
 /// Sets prop `name` of node `node` to `value` (all borrowed): an event
 /// handler, the platform props, the ref, or a host prop the core decodes.
 fn set_prop(
@@ -1514,6 +1532,9 @@ fn set_prop(
     }
     // SAFETY: live node data.
     let id = unsafe { (*p).id };
+    if unchanged_primitive(cx, prev, value) {
+        return Ok(());
+    }
     match name {
         "children" => return Ok(()),
         "ref" => {
@@ -5533,5 +5554,127 @@ mod tests {
             crate::compile_bytecode(r#"import { nope } from "@intacht/flow";"#, false).unwrap();
         let err = Host::new().unwrap().eval_bytecode(&bytecode).unwrap_err();
         assert!(err.message.contains("nope"), "{err}");
+    }
+
+    fn prop_lines(host: &Host) -> Vec<String> {
+        let mut ops = Vec::new();
+        host.take_ops(&mut ops);
+        ops.into_iter()
+            .filter_map(|op| match op {
+                Op::SetProp { prop, .. } => Some(format!("{prop:?}")),
+                Op::SetStyle { .. } => Some("style".into()),
+                Op::Listen { event, enabled, .. } => Some(format!("listen {event:?} {enabled}")),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn unchanged_primitive_props_are_not_sent_again() {
+        use flow_kernel::platform::{Environment, Idiom, Os};
+
+        let host = Host::new().unwrap();
+        host.eval_source(
+            r#"
+            import { signal } from "@intacht/flow";
+            import { bindProp, element } from "flow:rt";
+            const view = element("view");
+            const id = signal("a");
+            const delay = signal(10);
+            const off = signal(false);
+            const tick = signal(0);
+            bindProp(view, "testID", () => id());
+            bindProp(view, "delayLongPress", () => delay());
+            bindProp(view, "disabled", () => off());
+            const nanTick = signal(0);
+            bindProp(element("view"), "delayLongPress", () => { nanTick(); return NaN; });
+            globalThis.id = id;
+            globalThis.delay = delay;
+            globalThis.off = off;
+            globalThis.tick = tick;
+            globalThis.nanTick = nanTick;
+            globalThis.view = view;
+            const style = { padding: 4 };
+            bindProp(view, "style", () => { tick(); return tick() < 2 ? style : { padding: 8 }; });
+            let presses = 0;
+            const press = signal(() => { presses += 1; });
+            bindProp(view, "onPress", () => press());
+            globalThis.press = press;
+            "#,
+        )
+        .unwrap();
+        let first = prop_lines(&host);
+        assert!(first.iter().any(|l| l.contains("TestId")), "{first:?}");
+        assert!(
+            first.iter().any(|l| l.contains("LongPressDelay")),
+            "{first:?}"
+        );
+        assert_eq!(
+            first
+                .iter()
+                .filter(|l| l.contains("LongPressDelay"))
+                .count(),
+            2
+        );
+        assert_eq!(first.iter().filter(|l| *l == "style").count(), 1);
+        assert!(first.iter().any(|l| l.contains("Press")), "{first:?}");
+
+        host.eval_script(
+            "same.js",
+            "id.set('a'); delay.set(10); off.set(false); nanTick.set(1); tick.set(1);",
+        )
+        .unwrap();
+        let same = prop_lines(&host);
+        assert!(
+            same.iter()
+                .all(|l| !l.contains("TestId") && !l.contains("LongPressDelay") && l != "style"),
+            "unchanged primitives, NaN, and the same style object: {same:?}"
+        );
+
+        host.eval_script(
+            "changed.js",
+            "id.set('b'); delay.set(20); off.set(true); tick.set(2); press.set(() => {});",
+        )
+        .unwrap();
+        let changed = prop_lines(&host);
+        assert!(changed.iter().any(|l| l.contains("TestId")), "{changed:?}");
+        assert!(
+            changed.iter().any(|l| l.contains("LongPressDelay")),
+            "{changed:?}"
+        );
+        assert!(changed.iter().any(|l| *l == "style"), "{changed:?}");
+        assert!(
+            first.iter().any(|l| l.contains("listen")),
+            "a function prop still listens: {first:?}"
+        );
+
+        let host = Host::new().unwrap();
+        host.set_environment(&Environment {
+            os: Os::Ios,
+            idiom: Idiom::Phone,
+            ..Environment::default()
+        });
+        host.eval_source(
+            r#"
+            import { signal } from "@intacht/flow";
+            import { bindProp, element } from "flow:rt";
+            const bag = signal({ testID: "a", delayLongPress: 10 });
+            bindProp(element("view"), "ios", () => bag());
+            globalThis.bag = bag;
+            "#,
+        )
+        .unwrap();
+        let _ = prop_lines(&host);
+        host.eval_script("ios.js", "bag.set({ testID: 'a', delayLongPress: 12 });")
+            .unwrap();
+        let ios = prop_lines(&host);
+        assert!(
+            ios.iter().all(|l| !l.contains("TestId")),
+            "unchanged platform key: {ios:?}"
+        );
+        assert!(
+            ios.iter().any(|l| l.contains("LongPressDelay")),
+            "changed platform key: {ios:?}"
+        );
     }
 }

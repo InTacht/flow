@@ -722,3 +722,30 @@ inherits = "release"
 opt-level = "z"
 strip = true
 panic = "abort"
+
+# Production app runners: size by default, speed on the crates a frame spends
+# its time in. `flow build --profile balanced`.
+[profile.balanced]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.balanced.package.taffy]
+opt-level = 3
+[profile.balanced.package.ttf-parser]
+opt-level = 3
+[profile.balanced.package.tiny-skia]
+opt-level = 3
+[profile.balanced.package.resvg]
+opt-level = 3
+[profile.balanced.package.syntect]
+opt-level = 3
+[profile.balanced.package.quickjs-jit-sys]
+opt-level = 3
+[profile.balanced.package.flow-kernel]
+opt-level = 2
+[profile.balanced.package.flow-js]
+opt-level = 2

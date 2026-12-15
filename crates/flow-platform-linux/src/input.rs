@@ -266,7 +266,14 @@ pub(crate) fn install_on(surface: &Rc<Surface>, root: &FlowView, window: Option<
                 return glib::Propagation::Stop;
             }
             *surface.input.window_root.borrow_mut() = window.as_ref().and_then(|w| w.upgrade());
-            handle(&surface, event)
+            let propagation = handle(&surface, event);
+            if gives_input(event.event_type())
+                && let Some(gdk_surface) = event.surface()
+            {
+                let clock = gdk_surface.frame_clock();
+                surface.input_given(&clock);
+            }
+            propagation
         }
         None => glib::Propagation::Proceed,
     });
@@ -282,9 +289,28 @@ pub(crate) fn install_on(surface: &Rc<Surface>, root: &FlowView, window: Option<
             let (x, y) = surface.input.last.get().unwrap_or_default();
             set_hovered(&surface, Vec::new(), x, y);
             hover_link(&surface, None, x, y);
+            if let Some(clock) = surface.root.frame_clock() {
+                surface.input_given(&clock);
+            }
         }
     });
     root.add_controller(motion);
+}
+
+/// Whether an event of `ty` is the user's pointer input, whose answer the
+/// next frame waits for ([`Surface::input_given`]).
+fn gives_input(ty: gdk::EventType) -> bool {
+    use gdk::EventType as T;
+    matches!(
+        ty,
+        T::MotionNotify
+            | T::ButtonPress
+            | T::ButtonRelease
+            | T::Scroll
+            | T::TouchBegin
+            | T::TouchUpdate
+            | T::TouchEnd
+    )
 }
 
 /// Whether events of type `ty` come from a real pointing device (mouse,

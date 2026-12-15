@@ -235,6 +235,10 @@ pub(crate) fn press(surface: &Surface, stroke: Keystroke) -> bool {
 /// dispatch takes the key, and [`raw`] or the shortcut controller then
 /// chooses the best matching binding.
 pub(crate) fn claims(surface: &Surface, event: &gtk::gdk::Event) -> bool {
+    // No bindings: GTK trigger matching has nothing to decide.
+    if surface.keymap.triggers.borrow().is_empty() {
+        return false;
+    }
     // The root view of the window the key is in.
     let root = event
         .surface()
@@ -295,6 +299,11 @@ pub(crate) fn forget(surface: &Surface) {
 /// an older binding of the same keystroke cannot report or consume it
 /// either.
 pub(crate) fn raw(surface: &Surface, event: &gtk::gdk::Event, repeat: bool) -> RawFire {
+    // No bindings: skip trigger matching. The shortcut controller is not
+    // installed either, so this press has nothing to leave alone.
+    if surface.keymap.triggers.borrow().is_empty() {
+        return RawFire::None;
+    }
     // This path makes the entire shortcut decision, even when a passing
     // binding's repeat reports nothing. The controller must not retry an
     // older match after it.

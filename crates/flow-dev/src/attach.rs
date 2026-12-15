@@ -120,6 +120,7 @@ fn serve(
                     break;
                 }
                 if is_loopback(peer.ip()) {
+                    disable_nagle(&stream);
                     let _ = answer(stream, handler.as_ref());
                 }
             }
@@ -138,10 +139,19 @@ fn is_loopback(ip: IpAddr) -> bool {
     }
 }
 
+/// Sends each write at once. Inspect and test frames are small, so with
+/// Nagle the last segment of each one waited for the peer's delayed ACK.
+fn disable_nagle(stream: &TcpStream) {
+    if let Err(err) = stream.set_nodelay(true) {
+        log::debug!("TCP_NODELAY not set: {err}");
+    }
+}
+
 fn answer(
     stream: TcpStream,
     handler: &dyn Fn(AttachRequest) -> AttachReply,
 ) -> std::io::Result<()> {
+    disable_nagle(&stream);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
     let mut reader = BufReader::new(stream);
@@ -175,6 +185,7 @@ pub fn call(
     }
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
         .map_err(|e| format!("connect to {addr}: {e}"))?;
+    disable_nagle(&stream);
     stream
         .set_read_timeout(Some(Duration::from_secs(120)))
         .map_err(|e| e.to_string())?;
@@ -233,6 +244,18 @@ pub fn parse_addr(text: &str) -> Result<SocketAddr, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attach_connections_disable_nagle() {
+        let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let connected = TcpStream::connect(addr).unwrap();
+        let (accepted, _) = listener.accept().unwrap();
+        disable_nagle(&connected);
+        disable_nagle(&accepted);
+        assert!(connected.nodelay().unwrap());
+        assert!(accepted.nodelay().unwrap());
+    }
 
     #[test]
     fn a_loopback_attach_round_trip_returns_the_op_value() {

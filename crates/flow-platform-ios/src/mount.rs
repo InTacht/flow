@@ -992,6 +992,9 @@ impl Mounter {
     }
 
     pub(crate) fn apply(&mut self, batch: MountBatch) {
+        if batch.items.is_empty() {
+            return;
+        }
         let start = self.fps.is_some().then(Instant::now);
         self.apply_batch(batch);
         if let (Some(fps), Some(start)) = (&self.fps, start) {

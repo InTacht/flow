@@ -404,6 +404,9 @@ pub(crate) fn press(
     if !modifier {
         surface.control(|c| c.set_input_modality(flow_kernel::platform::InputModality::Keyboard));
     }
+    if let Some(clock) = widget.and_then(gtk::prelude::WidgetExt::frame_clock) {
+        surface.input_given(&clock);
+    }
     // A binding a previous press's raw dispatch reported must not leave its
     // shortcut's action silent (`keymap::raw`).
     crate::keymap::forget(surface);
