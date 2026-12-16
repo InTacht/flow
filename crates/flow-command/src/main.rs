@@ -25,6 +25,7 @@ mod msix;
 mod native;
 mod native_features;
 mod package;
+mod pe_icon;
 mod platforms;
 mod play;
 mod provisioning;
