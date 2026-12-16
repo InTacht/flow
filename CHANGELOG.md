@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Pinned `xqua` to `0.6.0`. `flow check` uses an xqua-managed `tsc` when `xqua toolchain resolve --tsgo` adopts one or `~/.xqua/toolchains/js/tsgo` already has this host's compiler, and otherwise keeps the `~/.cache/flow` download.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

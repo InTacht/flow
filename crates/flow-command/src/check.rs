@@ -1,8 +1,10 @@
 //! `flow check`: type checks an app with TypeScript's native compiler
 //! (TypeScript 7, written in Go: a single executable with its `lib.*.d.ts`
-//! files, no Node). A pinned release is downloaded once from the npm
-//! registry, its tarball checked against the integrity recorded here, and
-//! kept in flow's cache; `--tsc` (or `FLOW_TSC`) uses another `tsc` instead.
+//! files, no Node). It prefers the `tsc` `xqua toolchain resolve --tsgo`
+//! materialized under the xqua home, and otherwise downloads the pinned
+//! release once from the npm registry, checks the tarball against the
+//! integrity recorded here, and keeps it in flow's cache. `--tsc` (or
+//! `FLOW_TSC`) uses another `tsc` instead.
 //!
 //! An app with Rust crates of its own (`flow.json` `"rust"`) has its crates
 //! checked first, each with `cargo check --all-targets` in its directory
@@ -343,6 +345,10 @@ fn typescript() -> anyhow::Result<PathBuf> {
             env::consts::ARCH
         );
     };
+    if let Some(tsc) = crate::toolchain::xqua_managed_tsgo() {
+        log::info!("using xqua-managed TypeScript {}", tsc.display());
+        return Ok(tsc);
+    }
     let dir = cache()?.join(format!("typescript-{TYPESCRIPT}-{name}"));
     let tsc = dir.join(TSC);
     if tsc.exists() {

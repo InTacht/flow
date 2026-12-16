@@ -1,5 +1,6 @@
-# Workspace declaration for InTacht/flow on xqua (v0.5.0 schema).
+# Workspace declaration for InTacht/flow on xqua 0.6.0 (schema 1).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
+# ceiling: `xqua intel symbols` exits 101 with a panic in the JS syntax indexer (byte index is not a char boundary) on this tree. revisit: an xqua indexer fix.
 
 [workspace]
 schema = 1
@@ -138,7 +139,7 @@ network = false
 name = "example-starter-check"
 description = "Typecheck examples/starter (also typechecks packages/ui/src)"
 depends_on = ["build-cli"]
-# ceiling: flow check caches and runs tsgo under ~/.cache/flow outside Landlock rw_paths; revisit: xqua Wave 4 adopted tsgo toolchain.
+# ceiling: `xqua check --eco js` on this Cargo root returns eco.not_workspace (nested tsconfigs are not discovered, and [js] would mark every xqua check polyglot). `xqua toolchain resolve --tsgo` without --fetch returns toolchain.not_installed unless tsgo is on PATH, so a cold flow check still downloads tsc into ~/.cache/flow. revisit: host-portable tsgo prefetch plus nested app tsconfig discovery that leaves the Rust workspace rust-only.
 argv = [
   "xqua",
   "exec",
@@ -180,7 +181,7 @@ network = false
 name = "example-play-check"
 description = "Typecheck examples/play showcase app"
 depends_on = ["example-starter-check"]
-# ceiling: flow check caches and runs tsgo under ~/.cache/flow outside Landlock rw_paths; revisit: xqua Wave 4 adopted tsgo toolchain.
+# ceiling: same cold tsgo download as example-starter-check; flow check uses ~/.xqua/toolchains/js/tsgo when that tree already exists. revisit: prefetch tsgo in the task graph, then set network = false.
 argv = [
   "xqua",
   "exec",
