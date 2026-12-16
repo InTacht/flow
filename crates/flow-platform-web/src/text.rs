@@ -25,14 +25,16 @@ use rustc_hash::FxHashMap;
 
 pub(crate) use self::css::{css_font, font_variant_numeric};
 use self::{
-    css::{emoji_excess, figure_width, measured_by_char},
+    css::{emoji_excess, figure_width, is_emoji, measured_by_char},
     hit::Stop,
+    measure::{DomProbe, figure_parts},
 };
 use crate::ffi;
 
 mod css;
 pub(crate) use css::family_list;
 mod hit;
+mod measure;
 mod wrap;
 
 /// The placeholder character of an inline attachment.
@@ -95,6 +97,9 @@ impl WebTextEngine {
         // live value lays the page out for no new one, and its strings, new
         // on every update, stay out of the cache.
         if numeric.is_some() && text.chars().nth(1).is_some() && measured_by_char(text) {
+            let mut probes = Vec::new();
+            self.collect_dom(font, numeric, text, &mut probes);
+            self.flush_dom(probes);
             return figure_width(text, |part| self.measured(font, numeric, part));
         }
         self.measured(font, numeric, text)
@@ -122,6 +127,123 @@ impl WebTextEngine {
         }
         widths.insert(key, w);
         w
+    }
+
+    /// Queues DOM probes for `text`: numeric runs, or emoji clusters canvas
+    /// cannot size the way the DOM draws them.
+    fn collect_dom(
+        &self,
+        font: &Arc<str>,
+        numeric: Option<&Arc<str>>,
+        text: &str,
+        out: &mut Vec<DomProbe>,
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        if let Some(numeric) = numeric {
+            if text.chars().nth(1).is_some() && measured_by_char(text) {
+                for part in figure_parts(text) {
+                    out.push(DomProbe::numeric(font, numeric, &part));
+                }
+            } else {
+                out.push(DomProbe::numeric(font, numeric, text));
+            }
+            return;
+        }
+        if !text.chars().any(is_emoji) {
+            return;
+        }
+        let mut at = 0;
+        while at < text.len() {
+            let end = next_cluster(text, at);
+            if text[at..end].chars().any(is_emoji) {
+                out.push(DomProbe::emoji(font, &text[at..end]));
+            }
+            at = end;
+        }
+    }
+
+    /// Writes every uncached probe, then reads the widths in one reflow.
+    fn flush_dom(&self, probes: Vec<DomProbe>) {
+        let writes = {
+            let widths = self.widths.borrow();
+            let emoji = self.emoji.borrow();
+            measure::plan_reflow(&probes, |probe| match probe.kind {
+                measure::DomKind::Numeric => {
+                    let font: Arc<str> = Arc::from(probe.font.as_str());
+                    let numeric: Arc<str> = Arc::from(probe.numeric.as_str());
+                    widths.contains_key(&(font, Some(numeric), probe.text.clone()))
+                }
+                measure::DomKind::Emoji => {
+                    let font: Arc<str> = Arc::from(probe.font.as_str());
+                    emoji.contains_key(&(font, probe.text.clone()))
+                }
+            })
+        };
+        if writes.is_empty() {
+            return;
+        }
+        let specs: Vec<(&str, &str, &str)> = writes
+            .iter()
+            .map(|probe| {
+                (
+                    probe.font.as_str(),
+                    probe.numeric.as_str(),
+                    probe.text.as_str(),
+                )
+            })
+            .collect();
+        let measured = ffi::measure_dom_batch(&specs);
+        if measured.len() != writes.len() {
+            return;
+        }
+        for (probe, width) in writes.iter().zip(measured) {
+            let font: Arc<str> = Arc::from(probe.font.as_str());
+            match probe.kind {
+                measure::DomKind::Numeric => {
+                    let numeric: Arc<str> = Arc::from(probe.numeric.as_str());
+                    let mut widths = self.widths.borrow_mut();
+                    if widths.len() > 20_000 {
+                        widths.clear();
+                    }
+                    widths.insert((font, Some(numeric), probe.text.clone()), width);
+                }
+                measure::DomKind::Emoji => {
+                    let canvas = ffi::measure_text(&probe.font, &probe.text);
+                    self.emoji_measured.set(true);
+                    let mut emoji = self.emoji.borrow_mut();
+                    if emoji.len() > 20_000 {
+                        emoji.clear();
+                    }
+                    emoji.insert((font, probe.text.clone()), width - canvas);
+                }
+            }
+        }
+    }
+
+    /// Fills text and space widths after one DOM reflow for the new atoms.
+    fn finish_widths(&self, atoms: &mut [Atom], styles: &[RunStyle]) {
+        let mut probes = Vec::new();
+        for atom in atoms.iter() {
+            if !matches!(atom.kind, AtomKind::Text | AtomKind::Space) {
+                continue;
+            }
+            let Some(run) = styles.get(usize::from(atom.style)) else {
+                continue;
+            };
+            self.collect_dom(&run.font, run.numeric.as_ref(), &atom.text, &mut probes);
+        }
+        self.flush_dom(probes);
+        for atom in atoms.iter_mut() {
+            if !matches!(atom.kind, AtomKind::Text | AtomKind::Space) {
+                continue;
+            }
+            let Some(run) = styles.get(usize::from(atom.style)) else {
+                continue;
+            };
+            atom.width = self.run_width(run, &atom.text);
+        }
     }
 
     /// Whether a width measured since the caches were cleared has an
@@ -703,9 +825,9 @@ impl WebTextEngine {
         range: Range<u32>,
     ) {
         for (index, span) in spans.iter().enumerate() {
-            let Some(run) = styles.get(index) else {
+            if styles.get(index).is_none() {
                 break;
-            };
+            }
             let index = index as u16;
             let start = (span.start.max(range.start)) as usize;
             let end = (span.end.min(range.end) as usize).min(units.len());
@@ -718,8 +840,10 @@ impl WebTextEngine {
             let mut word_start = at;
             let empty: Rc<str> = Rc::from("");
             let push = |atoms: &mut Vec<Atom>, text: &str, kind, start, end| {
+                // Text and spaces are measured together after the walk
+                // ([`Self::finish_widths`]), one DOM reflow for the span.
                 let (width, text) = match kind {
-                    AtomKind::Text | AtomKind::Space => (self.run_width(run, text), Rc::from(text)),
+                    AtomKind::Text | AtomKind::Space => (0.0, Rc::from(text)),
                     // Its placeholder's room on the line.
                     AtomKind::Attachment(w, ..) => (w, Rc::clone(&empty)),
                     AtomKind::Newline => (0.0, Rc::clone(&empty)),
@@ -808,6 +932,7 @@ impl WebTextEngine {
                 push(out, &s[wb..], AtomKind::Text, word_start, at);
             }
         }
+        self.finish_widths(out, styles);
     }
 
     /// `units` as an edit of a long text prepared recently ([`Recent`]):
@@ -1037,6 +1162,17 @@ impl WebTextEngine {
             match max {
                 Some(max) if atom.kind == AtomKind::Text && atom.width > max + 0.01 => {
                     let run = &p.styles[atom.style as usize];
+                    let mut probes = Vec::new();
+                    let mut from = 0;
+                    while from < atom.text.len() {
+                        let to = next_cluster(&atom.text, from);
+                        let Some(cluster) = atom.text.get(from..to).filter(|_| to > from) else {
+                            break;
+                        };
+                        self.collect_dom(&run.font, run.numeric.as_ref(), cluster, &mut probes);
+                        from = to;
+                    }
+                    self.flush_dom(probes);
                     let mut at = atom.start;
                     let mut from = 0;
                     // By cluster: a caret never stands inside one.

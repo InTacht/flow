@@ -48,6 +48,9 @@ pub struct TestRequest {
     pub verbose: bool,
     /// The web page's host module ([`TestRun::page_host`]).
     pub page_host: Option<PathBuf>,
+    /// Where `flow test --coverage` writes `lcov.info`. `None`: off.
+    #[serde(default)]
+    pub coverage_dir: Option<PathBuf>,
 }
 
 /// A line a runner writes on its standard error for `flow`.
@@ -277,6 +280,9 @@ pub fn runner(ui_sets: Vec<Registry>, root: Option<fn() -> Root>) -> ExitCode {
         target: None,
         page_host: request.page_host,
     };
+    if request.coverage_dir.is_some() {
+        crate::activate_coverage();
+    }
     for file in &request.files {
         let mut report = |result: &TestResult| {
             send(&RunnerMessage::Result {
@@ -289,6 +295,19 @@ pub fn runner(ui_sets: Vec<Registry>, root: Option<fn() -> Root>) -> ExitCode {
                 file: file.clone(),
                 message,
             });
+        }
+    }
+    if let Some(dir) = &request.coverage_dir {
+        let slices = crate::deactivate_coverage();
+        match crate::write_coverage(dir, &slices) {
+            Ok(summary) => log::info!(target: "flow::test", "{summary}"),
+            Err(message) => {
+                send(&RunnerMessage::Failed {
+                    file: PathBuf::new(),
+                    message,
+                });
+                return ExitCode::FAILURE;
+            }
         }
     }
     ExitCode::SUCCESS

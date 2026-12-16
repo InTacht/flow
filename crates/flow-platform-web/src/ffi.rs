@@ -6,6 +6,8 @@
 unsafe extern "C" {
     #[link_name = "measure_text"]
     fn js_measure_text(font: *const u8, font_len: usize, text: *const u8, text_len: usize) -> f64;
+    #[link_name = "measure_dom_batch"]
+    fn js_measure_dom_batch(packed: *const u8, packed_len: usize, out: *mut f32, count: usize);
     #[link_name = "measure_numeric_text"]
     fn js_measure_numeric_text(
         font: *const u8,
@@ -138,6 +140,34 @@ unsafe extern "C" {
 pub(crate) fn measure_text(font: &str, text: &str) -> f32 {
     // SAFETY: both slices are valid for the call; JS only reads them.
     unsafe { js_measure_text(font.as_ptr(), font.len(), text.as_ptr(), text.len()) as f32 }
+}
+
+/// Widths of DOM probes in one reflow: `probes` are `(font, numeric, text)`.
+/// The page writes every probe, then reads `getBoundingClientRect`.
+pub(crate) fn measure_dom_batch(probes: &[(&str, &str, &str)]) -> Vec<f32> {
+    if probes.is_empty() {
+        return Vec::new();
+    }
+    let mut packed = Vec::new();
+    for (font, numeric, text) in probes {
+        for part in [font, numeric, text] {
+            let len = u32::try_from(part.len()).unwrap_or(u32::MAX);
+            packed.extend_from_slice(&len.to_le_bytes());
+            packed.extend_from_slice(&part.as_bytes()[..len as usize]);
+        }
+    }
+    let mut out = vec![0.0; probes.len()];
+    // SAFETY: `packed` and `out` live for the call. JS copies the strings
+    // before it touches the DOM, then writes one f32 per probe.
+    unsafe {
+        js_measure_dom_batch(
+            packed.as_ptr(),
+            packed.len(),
+            out.as_mut_ptr(),
+            probes.len(),
+        );
+    }
+    out
 }
 
 /// The width of `text` in CSS `font` with `font-variant-numeric:

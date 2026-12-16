@@ -970,6 +970,53 @@ function measureNumericText(font, numeric, text) {
   return numericSpan.getBoundingClientRect().width;
 }
 
+/** Hidden spans for one write phase of DOM text measurement. */
+let probeHost = null;
+let probeSpans = [];
+
+function ensureProbes(count) {
+  if (typeof document === "undefined" || !document.body) return null;
+  if (!probeHost?.isConnected) {
+    probeHost = document.createElement("div");
+    probeHost.setAttribute("aria-hidden", "true");
+    probeHost.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;"
+      + "visibility:hidden;pointer-events:none;contain:strict";
+    probeSpans = [];
+    document.body.append(probeHost);
+  }
+  while (probeSpans.length < count) {
+    const span = document.createElement("span");
+    span.style.cssText = "position:absolute;left:0;top:0;white-space:pre;"
+      + "letter-spacing:normal;word-spacing:normal;text-transform:none;font-kerning:auto;"
+      + "font-feature-settings:normal";
+    probeHost.append(span);
+    probeSpans.push(span);
+  }
+  return probeSpans;
+}
+
+/**
+ * Widths of `items` (`{font, numeric, text}`) in one layout reflow.
+ * Every probe is written before any `getBoundingClientRect` read.
+ * `null` when the page has no document (canvas measures instead).
+ */
+function measureDomBatch(items) {
+  const spans = ensureProbes(items.length);
+  if (!spans) return null;
+  for (let i = 0; i < items.length; i++) {
+    const span = spans[i];
+    span.style.letterSpacing = "normal";
+    span.style.font = items[i].font;
+    span.style.fontVariantNumeric = items[i].numeric || "normal";
+    span.textContent = items[i].text;
+  }
+  const widths = new Array(items.length);
+  for (let i = 0; i < items.length; i++) {
+    widths[i] = spans[i].getBoundingClientRect().width;
+  }
+  return widths;
+}
+
 /** Cluster rectangles in a complete drawn run. Reuse the measuring span;
  * range queries keep shaping and bidi ordering exactly as the DOM draws them.
  * Only the first hit test of a layout pays for these measurements. */
@@ -1294,6 +1341,35 @@ class Player {
           }
           this.measure.font = this.str(fp, fl);
           return this.measure.measureText(this.str(tp, tl)).width;
+        },
+        measure_dom_batch: (pp, pl, op, count) => {
+          const bytes = this.bytes(pp, pl);
+          const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+          const decoder = new TextDecoder();
+          let offset = 0;
+          const read = () => {
+            const len = view.getUint32(offset, true);
+            offset += 4;
+            const text = decoder.decode(bytes.subarray(offset, offset + len));
+            offset += len;
+            return text;
+          };
+          const items = [];
+          for (let i = 0; i < count; i++) {
+            const font = read();
+            const numeric = read();
+            const text = read();
+            items.push({ font, numeric, text });
+          }
+          let widths = measureDomBatch(items);
+          if (!widths) {
+            widths = items.map((item) => {
+              this.measure.font = item.font;
+              return this.measure.measureText(item.text).width;
+            });
+          }
+          const output = new Float32Array(this.wasm.memory.buffer, op, count);
+          for (let i = 0; i < count; i++) output[i] = widths[i];
         },
         measure_numeric_text: (fp, fl, np, nl, tp, tl) => {
           const font = this.str(fp, fl), text = this.str(tp, tl);

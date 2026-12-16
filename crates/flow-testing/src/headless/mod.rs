@@ -528,6 +528,24 @@ impl Headless {
         Self::launched_with(config, || ApproxTextEngine, Some(link_payload(url)))
     }
 
+    /// [`start`], recording coverage hits for `source_map` when a coverage
+    /// run is active. `link` is a URL scheme launch, as [`start_with_link`].
+    pub fn start_instrumented(
+        config: EngineConfig,
+        source_map: Option<String>,
+        link: Option<&str>,
+    ) -> std::io::Result<Headless> {
+        let link = link.map(link_payload);
+        Self::launched_with(
+            config,
+            move || {
+                crate::arm_on_engine(source_map);
+                ApproxTextEngine
+            },
+            link,
+        )
+    }
+
     /// Starts `config`'s app laying text out with the engine
     /// `text_engine` makes (on the engine's thread) instead of
     /// [`ApproxTextEngine`]: a platform's, for sizes as on screen.

@@ -27,6 +27,12 @@ mod ffi {
     pub(crate) fn measure_numeric_text(font: &str, _numeric: &str, text: &str) -> f32 {
         measure_text(font, text)
     }
+    pub(crate) fn measure_dom_batch(probes: &[(&str, &str, &str)]) -> Vec<f32> {
+        probes
+            .iter()
+            .map(|(font, _, text)| measure_text(font, text))
+            .collect()
+    }
     pub(crate) fn font_metrics(_font: &str) -> (f32, f32) {
         (12.0, 4.0)
     }

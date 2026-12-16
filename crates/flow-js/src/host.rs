@@ -209,6 +209,7 @@ impl Host {
             crate::standard::install(&cx)?;
             // Before hardening freezes the globals.
             crate::clock::install(&cx)?;
+            crate::coverage::install_armed(&cx)?;
             if options.harden {
                 sandbox::harden(&cx)?;
             }

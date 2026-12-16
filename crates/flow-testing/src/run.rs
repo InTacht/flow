@@ -341,9 +341,11 @@ fn drive(
     // The VM's calls find the session on its thread (the text engine is
     // made there): files run side by side, each with its own.
     let vm_session = session.clone();
+    let cov_map = source_map.map(str::to_owned);
     let vm = Engine::start(
         config,
         move || {
+            crate::arm_on_engine(cov_map);
             CURRENT.set(Some(vm_session));
             ApproxTextEngine
         },
@@ -622,19 +624,20 @@ impl Session {
         // A bundle's assets are named from its app's directory (an entry
         // below it, `tests/SubApp.tsx`, too); a Rust root's files are its
         // crates', by name.
-        let (app, dir) = match self.build(&path)? {
+        let (app, dir, cov_map) = match self.build(&path)? {
             Built::Js {
                 bundle,
                 source_map,
                 asset_root,
             } => {
+                let cov_map = source_map.clone();
                 let bundle = match source_map {
                     Some(map) => bundle.with_source_map(map),
                     None => *bundle,
                 };
-                (flow_engine::App::Js(bundle), asset_root)
+                (flow_engine::App::Js(bundle), asset_root, cov_map)
             }
-            Built::Rust(root) => (flow_engine::App::Rust(*root), entry_dir),
+            Built::Rust(root) => (flow_engine::App::Rust(*root), entry_dir, None),
         };
         let clock = launch
             .clock
@@ -717,10 +720,7 @@ impl Session {
         };
         settings.apply(&mut config.environment);
         // The link that launched it, there before the app's code runs.
-        let started = match &launch.url_scheme {
-            Some(url) => Headless::start_with_link(config, url),
-            None => Headless::start(config),
-        };
+        let started = Headless::start_instrumented(config, cov_map, launch.url_scheme.as_deref());
         let mut app =
             started.map_err(|e| format!("open({entry:?}): the engine did not start: {e}"))?;
         if let Some(host) = page_host {

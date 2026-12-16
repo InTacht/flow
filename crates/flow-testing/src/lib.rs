@@ -31,6 +31,8 @@
 
 #[cfg(feature = "agent")]
 pub mod agent;
+#[cfg(feature = "js")]
+mod coverage;
 mod drag;
 #[cfg(feature = "js")]
 mod driver;
@@ -70,6 +72,13 @@ use flow_kernel::element::Registry;
 #[cfg(feature = "bundle")]
 use flow_kernel::element::description::SetDescription;
 
+#[cfg(feature = "js")]
+pub(crate) use self::coverage::arm_on_engine;
+#[cfg(feature = "js")]
+pub use self::coverage::{
+    Slice as CoverageSlice, activate as activate_coverage, deactivate as deactivate_coverage,
+    write as write_coverage,
+};
 #[cfg(all(feature = "live", not(target_arch = "wasm32")))]
 pub use self::headless::UreqNetwork;
 #[cfg(not(target_arch = "wasm32"))]
@@ -88,6 +97,8 @@ pub use self::{
     screen::{LayoutNode, LayoutScroll, LayoutText, Pick, Screen, TreeNode},
     storage::MemoryStorage,
 };
+#[cfg(not(feature = "js"))]
+pub(crate) fn arm_on_engine(_: Option<String>) {}
 #[cfg(feature = "js")]
 pub use self::{
     driver::Host,

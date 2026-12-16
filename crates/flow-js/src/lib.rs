@@ -18,6 +18,7 @@ mod classes;
 mod clock;
 mod components;
 mod console;
+mod coverage;
 mod declarations;
 mod desktop;
 mod dom;
@@ -71,6 +72,7 @@ pub use crate::{
         BUNDLE_NAME, BYTECODE_VERSION, Strip, compile_bytecode, compile_bytecode_with,
         compile_chunk_bytecode,
     },
+    coverage::{LineHits, arm_coverage},
     declarations::type_definitions,
     error::JsError,
     host::{ErrorHandler, Host, HostOptions, LineExtentMeasurer, TextMeasurer},

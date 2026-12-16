@@ -2269,6 +2269,7 @@ dependencies = [
  "flow-js",
  "flow-kernel",
  "log",
+ "oxc_sourcemap",
  "quickjs-jit",
  "regex",
  "serde",

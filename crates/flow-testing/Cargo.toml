@@ -26,7 +26,7 @@ agent = ["dep:flow-dev", "dep:serde", "dep:serde_json", "dep:base64"]
 # `flow test`'s side: the `@intacht/flow/test` module, test files on an engine of their
 # own (`run_file`) and apps' headless runners (`runner`): QuickJS, which also
 # runs the web page's host module (`page_host`).
-js = ["live", "flow-engine/js", "dep:flow-dev", "dep:base64", "dep:dunce", "dep:rquickjs", "dep:serde", "dep:serde_json", "dep:tokio"]
+js = ["live", "flow-engine/js", "dep:flow-dev", "dep:base64", "dep:dunce", "dep:rquickjs", "dep:serde", "dep:serde_json", "dep:tokio", "dep:oxc_sourcemap"]
 # Building entries in this process (`compile_tsx`, `tsx`, `compiler`): flow's
 # bundler. Off in apps' headless runners, which `flow` builds the entries for.
 bundle = ["js", "dep:flow-bundler", "dep:flow-js"]
@@ -51,6 +51,7 @@ serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["sync"], optional = true }
 ureq = { workspace = true, optional = true }
 url.workspace = true
+oxc_sourcemap = { workspace = true, optional = true }
 
 # The dev client the agent's `Tester` answers through (not the web's page,
 # which talks to the dev server in JS).

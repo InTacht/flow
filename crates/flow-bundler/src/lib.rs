@@ -12,6 +12,7 @@ mod bundle;
 #[cfg(feature = "bundle")]
 mod classes;
 mod compile;
+mod coverage;
 pub mod flowm;
 mod hot;
 mod jsx;
@@ -32,6 +33,7 @@ mod types;
 
 #[cfg(feature = "bundle")]
 pub use bundle::*;
+pub use coverage::instrument_coverage;
 #[cfg(feature = "bundle")]
 pub use link::rewrite_imports;
 #[cfg(feature = "bundle")]

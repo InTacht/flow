@@ -205,6 +205,13 @@ enum Command {
         /// format CI services read.
         #[arg(long, value_name = "FILE")]
         junit: Option<PathBuf>,
+        /// Record executed TypeScript lines (`lcov.info` and
+        /// `coverage-summary.json`).
+        #[arg(long)]
+        coverage: bool,
+        /// Directory for `--coverage` (default: `coverage`).
+        #[arg(long, value_name = "DIR")]
+        coverage_dir: Option<PathBuf>,
         /// How many test files run at once, each on its own engine (by
         /// default as many as the machine has cores). Their results show
         /// file by file, in order. Headless runs only: with --target or
@@ -1278,6 +1285,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             trace,
             fps,
             junit,
+            coverage,
+            coverage_dir,
             jobs,
             target,
             browser,
@@ -1293,6 +1302,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             trace,
             fps,
             junit.as_deref(),
+            coverage,
+            coverage_dir.as_deref(),
             jobs,
             target,
             browser.as_deref(),

@@ -7,7 +7,7 @@
 //! ```text
 //! index.html                       the app's page (the only file that changes in place)
 //! manifest.webmanifest             name, icons, colors (installing it as an app)
-//! flow.<digest>.js                  the DOM runtime
+//! flow-runtime.<digest>.js         the DOM loader runtime (stable across app edits)
 //! flow.<digest>.wasm                the engine, the core and the components
 //! flow-bindgen.<digest>.js          wasm-bindgen's glue, for crates that call JS (`crate::bindgen`)
 //! snippets.<digest>/<crate>-<hash>/ the JS snippets the glue imports, under their own paths
@@ -80,6 +80,10 @@ fn ui_sets() -> Vec<String> {
 
 /// Hex digits of the SHA-256 in content-addressed names.
 const DIGEST_LEN: usize = 10;
+/// The packaged loader runtime. Its digest is the file's own bytes, so an
+/// app-only edit leaves `flow-runtime.<digest>.js` and `flow.<digest>.wasm`
+/// cached.
+const RUNTIME_SCRIPT: &str = "flow-runtime.js";
 
 /// Ports `--run` tries first (the next free one is used).
 const PORT: u16 = 4173;
@@ -135,8 +139,8 @@ pub(crate) fn package(
     );
     // About a third of its size: the runtime is downloaded before anything
     // shows (the app's code is minified as it is bundled).
-    let js = flow_bundler::minify_module("flow.js", &js).map_err(anyhow::Error::msg)?;
-    let js = site.add("flow.js", js.as_bytes())?;
+    let js = flow_bundler::minify_module(RUNTIME_SCRIPT, &js).map_err(anyhow::Error::msg)?;
+    let js = site.add(RUNTIME_SCRIPT, js.as_bytes())?;
     // Linked for the app: the parts of `@intacht/flow/base`, the standard modules
     // and the app's own UI sets it does not use are left out.
     let linkable =
@@ -1864,6 +1868,28 @@ mod tests {
         // What the engine runs from the start stays in the main module.
         assert!(!rust_on_demand("flow_std_zlib"));
         assert!(!rust_on_demand(&ui_set_gate("app/charts")));
+    }
+
+    #[test]
+    fn app_edits_leave_the_runtime_hash_unchanged() {
+        let runtime = b"export function createPlayer() { return 1; }";
+        let wasm = b"\0asm-flow-runtime";
+        let runtime_name = hashed_name(RUNTIME_SCRIPT, runtime);
+        let wasm_name = hashed_name("flow.wasm", wasm);
+        let app_before = hashed_name("app.js", b"export const label = \"one\";");
+        let app_after = hashed_name("app.js", b"export const label = \"two\";");
+        let chunk_before = hashed_name("Screen.js", b"export const screen = 1;");
+        let chunk_after = hashed_name("Screen.js", b"export const screen = 2;");
+        assert_ne!(app_before, app_after);
+        assert_ne!(chunk_before, chunk_after);
+        assert_eq!(runtime_name, hashed_name(RUNTIME_SCRIPT, runtime));
+        assert_eq!(wasm_name, hashed_name("flow.wasm", wasm));
+        assert!(runtime_name.starts_with("flow-runtime."), "{runtime_name}");
+        assert!(runtime_name.ends_with(".js"), "{runtime_name}");
+        assert!(wasm_name.starts_with("flow."), "{wasm_name}");
+        assert!(wasm_name.ends_with(".wasm"), "{wasm_name}");
+        assert_ne!(runtime_name, app_after);
+        assert_ne!(wasm_name, app_after);
     }
 
     #[test]

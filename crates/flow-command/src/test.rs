@@ -64,6 +64,8 @@ pub(crate) fn test(
     trace: bool,
     fps: bool,
     junit: Option<&Path>,
+    coverage: bool,
+    coverage_dir: Option<&Path>,
     jobs: Option<std::num::NonZeroUsize>,
     target: Option<crate::run::Target>,
     browser: Option<&Path>,
@@ -132,6 +134,22 @@ pub(crate) fn test(
     if foreground && !target.is_some_and(crate::test_host::runs_in_background) {
         bail!("{}", crate::test_host::FOREGROUND_TARGETS);
     }
+    if coverage_dir.is_some() && !coverage {
+        bail!("--coverage-dir needs --coverage");
+    }
+    let coverage_dir = coverage.then(|| coverage_dir.unwrap_or(Path::new("coverage")).to_owned());
+    struct CoverageGuard(bool);
+    impl Drop for CoverageGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                let _ = flow_testing::deactivate_coverage();
+            }
+        }
+    }
+    let mut coverage_guard = CoverageGuard(coverage);
+    if coverage {
+        flow_testing::activate_coverage();
+    }
     if web_host.is_some() && target.is_some() {
         bail!(
             "--web-host goes with headless runs: --target web takes flow.json's web.host, the other targets have no page host"
@@ -173,6 +191,9 @@ pub(crate) fn test(
             )
         })
         .transpose()?;
+    // A Rust app's child runner writes coverage itself. The host is moved
+    // into the in-process run below, so this is decided first.
+    let rust_runner = crate::rust_app::current().is_some() && host.is_none() && !files.is_empty();
     // What `open` checks its options against on that host.
     let host_target = target
         .filter(|_| host.is_some())
@@ -191,13 +212,14 @@ pub(crate) fn test(
                 trace,
                 verbose: ui::verbose(),
                 page_host,
+                coverage_dir: coverage_dir.clone(),
             };
-            in_runner(&app, &request, release, &shown, &mut tally)?;
+            in_runner(&app, &request, release, coverage, &shown, &mut tally)?;
         }
         None => {
             let run = TestRun {
                 ui_sets: crate::own_sets().to_vec(),
-                compile: compiler(release),
+                compile: compiler(release, coverage),
                 work_dir: work_dir.clone(),
                 filter,
                 trace: trace.then(|| Arc::new(Mutex::new(Box::new(std::io::stdout()) as _))),
@@ -216,6 +238,14 @@ pub(crate) fn test(
         }
     }
     crate::test_web::close();
+    if let Some(dir) = &coverage_dir {
+        if !rust_runner {
+            let slices = flow_testing::deactivate_coverage();
+            coverage_guard.0 = false;
+            let summary = flow_testing::write_coverage(dir, &slices).map_err(anyhow::Error::msg)?;
+            ui::note(summary);
+        }
+    }
     if let Some(report) = junit {
         std::fs::write(report, tally.junit(start.elapsed()))
             .with_context(|| format!("write {}", ui::path(report)))?;
@@ -458,6 +488,7 @@ fn in_runner(
     app: &RustApp,
     request: &TestRequest,
     release: bool,
+    coverage: bool,
     shown: &dyn Fn(&Path) -> String,
     tally: &mut Tally,
 ) -> anyhow::Result<()> {
@@ -484,7 +515,8 @@ fn in_runner(
             }
             Some(RunnerMessage::Build { entry, kind }) => {
                 builds += 1;
-                let reply = build_for_runner(&entry, kind, &request.work_dir, builds, release);
+                let reply =
+                    build_for_runner(&entry, kind, &request.work_dir, builds, release, coverage);
                 writeln!(input, "{}", serde_json::to_string(&reply)?)
                     .context("answer the runner")?;
             }
@@ -507,17 +539,24 @@ fn in_runner(
 
 /// Builds `entry` for the app's runner, the `n`th build of the run: its
 /// files in `work_dir`, or the app's root.
-fn build_for_runner(entry: &Path, kind: Entry, work_dir: &Path, n: usize, release: bool) -> Reply {
+fn build_for_runner(
+    entry: &Path,
+    kind: Entry,
+    work_dir: &Path,
+    n: usize,
+    release: bool,
+    coverage: bool,
+) -> Reply {
     let built = (|| -> anyhow::Result<Reply> {
         let (bytecode, map, capabilities, links, main_window, application, asset_root) = match kind
         {
-            Entry::TestFile => test_file_bytecode(entry)?,
+            Entry::TestFile => test_file_bytecode(entry, coverage)?,
             Entry::App => {
                 let entry = crate::entry::resolve(entry)?;
                 if crate::rust_app::is_root(&entry) {
                     return Ok(Reply::Root);
                 }
-                bytecode_of(&entry, &crate::ui_sets(), true, release)?
+                bytecode_of(&entry, &crate::ui_sets(), true, release, coverage)?
             }
         };
         let dir = work_dir.join("build");
@@ -550,7 +589,7 @@ fn build_for_runner(entry: &Path, kind: Entry, work_dir: &Path, n: usize, releas
 /// The entry made for a test file, bundled against the app's sets and
 /// `@intacht/flow/test`, and compiled. Test files always keep debug info so failure
 /// stacks report exact source locations.
-fn test_file_bytecode(entry: &Path) -> anyhow::Result<Compiled> {
+fn test_file_bytecode(entry: &Path, coverage: bool) -> anyhow::Result<Compiled> {
     let mut sets = crate::ui_sets().to_vec();
     sets.extend(
         flow_testing::test_sets()
@@ -558,7 +597,7 @@ fn test_file_bytecode(entry: &Path) -> anyhow::Result<Compiled> {
             .flat_map(flow_kernel::element::Registry::sets)
             .map(SetDescription::from),
     );
-    bytecode_of(entry, &sets, false, false)
+    bytecode_of(entry, &sets, false, false, coverage)
 }
 
 /// A compiled entry: its bytecode, its source map, the capabilities
@@ -583,6 +622,7 @@ fn bytecode_of(
     sets: &[SetDescription],
     announce: bool,
     release: bool,
+    coverage: bool,
 ) -> anyhow::Result<Compiled> {
     let bundle = flow_bundler::bundle(&BundleOptions {
         entry: entry.to_path_buf(),
@@ -604,7 +644,14 @@ fn bytecode_of(
             ))
         ));
     }
-    let bytecode = flow_js::compile_bytecode_with(&bundle.code, release, sets)?;
+    let instrumented;
+    let code = if coverage {
+        instrumented = flow_bundler::instrument_coverage(&bundle.code);
+        instrumented.as_str()
+    } else {
+        bundle.code.as_str()
+    };
+    let bytecode = flow_js::compile_bytecode_with(code, release, sets)?;
     let capabilities = bundle.capabilities.map(|c| c.to_json().to_string());
     Ok((
         bytecode,
@@ -916,7 +963,7 @@ fn steps_file(work_dir: &Path, entry: &Path) -> anyhow::Result<PathBuf> {
 /// Builds the apps tests open against the UI sets this command line
 /// serves (each entry once), and the entries made for test files against
 /// them and `@intacht/flow/test`, in this process.
-fn compiler(release: bool) -> flow_testing::Compile {
+fn compiler(release: bool, coverage: bool) -> flow_testing::Compile {
     let built: Mutex<HashMap<PathBuf, Compiled>> = Mutex::new(HashMap::new());
     Arc::new(move |entry: &Path, kind: Entry| {
         let (bytecode, map, capabilities, links, main_window, application, asset_root) = match kind
@@ -932,7 +979,7 @@ fn compiler(release: bool) -> flow_testing::Compile {
                 match cached {
                     Some(built) => built,
                     None => {
-                        let out = bytecode_of(&entry, &crate::ui_sets(), true, release)
+                        let out = bytecode_of(&entry, &crate::ui_sets(), true, release, coverage)
                             .map_err(|e| crate::ui::with_details(&e))?;
                         built
                             .lock()
@@ -943,7 +990,7 @@ fn compiler(release: bool) -> flow_testing::Compile {
                 }
             }
             Entry::TestFile => {
-                test_file_bytecode(entry).map_err(|e| crate::ui::with_details(&e))?
+                test_file_bytecode(entry, coverage).map_err(|e| crate::ui::with_details(&e))?
             }
         };
         // SAFETY: compiled just now by this runtime.
@@ -1061,6 +1108,8 @@ test src/lib.rs - App (line 3) ... ok
             false,
             false,
             None,
+            false,
+            None,
             None,
             None,
             None,
@@ -1128,7 +1177,7 @@ test src/lib.rs - App (line 3) ... ok
         )
         .unwrap();
         std::fs::write(dir.join("App.tsx"), "export {};\n").unwrap();
-        let built = compiler(false)(&dir.join("App.tsx"), Entry::App);
+        let built = compiler(false, false)(&dir.join("App.tsx"), Entry::App);
         std::fs::remove_dir_all(&dir).unwrap();
         match built {
             Ok(Built::Js { bundle, .. }) => {
@@ -1251,8 +1300,8 @@ test src/lib.rs - App (line 3) ... ok
         )
         .unwrap();
         let entry = dir.join("App.tsx");
-        let debug = bytecode_of(&entry, &crate::ui_sets(), false, false).unwrap();
-        let release = bytecode_of(&entry, &crate::ui_sets(), false, true).unwrap();
+        let debug = bytecode_of(&entry, &crate::ui_sets(), false, false, false).unwrap();
+        let release = bytecode_of(&entry, &crate::ui_sets(), false, true, false).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(
             release.0.len() < debug.0.len(),
@@ -1260,5 +1309,29 @@ test src/lib.rs - App (line 3) ... ok
             release.0.len(),
             debug.0.len()
         );
+    }
+
+    #[test]
+    fn coverage_maps_a_generated_line_onto_tsx() {
+        let hits = flow_js::LineHits::default();
+        hits.lock().unwrap().insert(1, 4);
+        let map = r#"{"version":3,"sources":["src/App.tsx"],"names":[],"mappings":"AAAA"}"#;
+        let slice = flow_testing::CoverageSlice {
+            source_map: Some(map.to_owned()),
+            hits,
+        };
+        let dir = std::env::temp_dir().join(format!("flow-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let summary = flow_testing::write_coverage(&dir, &[slice]).unwrap();
+        let lcov = std::fs::read_to_string(dir.join("lcov.info")).unwrap();
+        let json = std::fs::read_to_string(dir.join("coverage-summary.json")).unwrap();
+        assert!(lcov.contains("SF:src/App.tsx"), "{lcov}");
+        assert!(lcov.contains("DA:1,4"), "{lcov}");
+        assert!(
+            json.contains("\"hit\": 1") || json.contains("\"hit\":1"),
+            "{json}"
+        );
+        assert!(summary.contains("1/1"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -151,6 +151,13 @@ jobs:
           else
             tar -C "dist/stage-${{ matrix.host }}" -czf "$archive" flow
           fi
+      - name: Check Apple public API
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python3 scripts/check-apple-public-api.py \
+            "dist/stage-${{ matrix.host }}/flow/bin/flow" \
+            "dist/stage-${{ matrix.host }}/flow/runtime/macos/flow-macos-host"
       - name: Upload the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -53,3 +53,4 @@ mod events;
 mod fonts;
 mod hit_testing;
 mod lines;
+mod measure;
