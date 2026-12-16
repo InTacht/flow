@@ -264,6 +264,11 @@ pub(crate) struct AppConfig {
     pub(crate) web: WebConfig,
     /// Where the app finds its updates (`update.rs`).
     pub(crate) updater: Option<crate::updater::UpdaterConfig>,
+    /// Native delivery for desktop, mobile, web, and the terminal
+    /// (`installer.rs`). Absent on every `flow.json` written before it
+    /// existed.
+    #[serde(default)]
+    pub(crate) installer: Option<crate::installer::InstallerConfig>,
     /// Terminal layout options.
     #[serde(default)]
     pub(crate) tui: TuiConfig,
@@ -1182,6 +1187,16 @@ pub(crate) fn read_config(entry: &Path) -> anyhow::Result<AppConfig> {
     config.macos.check()?;
     config.web.host = config.web.host.map(|host| dir.join(host));
     config.localizations = app_localizations(dir, config.locales.as_ref());
+    if let Some(installer) = &config.installer {
+        installer
+            .check()
+            .with_context(|| format!("invalid {}", path.display()))?;
+    }
+    if let Some(updater) = &config.updater {
+        updater
+            .check_schema()
+            .with_context(|| format!("invalid {}", path.display()))?;
+    }
     Ok(config)
 }
 
@@ -1250,7 +1265,7 @@ pub(crate) fn bundle_languages(
 }
 
 /// `flow.json`'s text as an [`AppConfig`], with what it left out: keys it
-/// does not know (`unknown key `updater.channel``) and values of a form it
+/// does not know (`unknown key `updater.futureChannel``) and values of a form it
 /// does not know (`build: invalid type: string "7", expected u32`), a newer
 /// FLOW's or typos. Only text that is no JSON object is an error.
 fn parse_config(text: &str) -> anyhow::Result<(AppConfig, Vec<String>)> {
@@ -4531,7 +4546,7 @@ mod tests {
                 "name": "Orders",
                 "futureKey": { "anything": [1, 2] },
                 "web": { "base": "/orders/", "futureWebKey": true },
-                "updater": { "github": "acme/orders", "channel": "beta" },
+                "updater": { "github": "acme/orders", "futureChannel": "beta" },
                 "android": { "targetSdk": 35, "futureAndroidKey": 1 },
                 "tui": { "futureTuiKey": "x" },
                 "ios": { "futureIosKey": {}, "activationPolicy": "accessory" }
@@ -4555,10 +4570,227 @@ mod tests {
                 "unknown key `ios.activationPolicy`",
                 "unknown key `ios.futureIosKey`",
                 "unknown key `tui.futureTuiKey`",
-                "unknown key `updater.channel`",
+                "unknown key `updater.futureChannel`",
                 "unknown key `web.futureWebKey`",
             ]
         );
+    }
+
+    #[test]
+    fn existing_apps_parse_with_no_installer() {
+        let starter = include_str!("../../../examples/starter/flow.json");
+        let play = include_str!("../../../examples/play/flow.json");
+        for (label, text, name, id) in [
+            ("starter", starter, "flow starter", "dev.flow.starter"),
+            ("play", play, "Flow Play", "dev.flow.play"),
+        ] {
+            let (config, _) = parse_config(text).unwrap();
+            assert_eq!(config.name.as_deref(), Some(name), "{label}");
+            assert_eq!(config.id.as_deref(), Some(id), "{label}");
+            assert_eq!(config.version.as_deref(), Some("0.1.0"), "{label}");
+            assert!(config.installer.is_none(), "{label}");
+            assert!(config.updater.is_none(), "{label}");
+        }
+    }
+
+    #[test]
+    fn installer_and_updater_json_parses_and_rejects_bad_scopes() {
+        use base64::Engine as _;
+        let public = base64::engine::general_purpose::STANDARD.encode(
+            ed25519_dalek::SigningKey::from_bytes(&[4u8; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
+        let text = format!(
+            r#"{{
+                "name": "acme-studio",
+                "id": "com.example.studio",
+                "version": "1.2.0",
+                "installer": {{
+                    "icon": "assets/icon.png",
+                    "desktop": {{
+                        "windows": {{
+                            "format": "setup-exe",
+                            "entry": "installer/WindowsSetupApp.tsx",
+                            "defaultScope": "user",
+                            "allowMachineScope": true,
+                            "shortcuts": {{ "startMenu": true, "desktop": true }}
+                        }},
+                        "macos": {{
+                            "format": "dmg",
+                            "dmg": {{
+                                "background": "assets/dmg-background.png",
+                                "windowSize": [660, 420],
+                                "appIconPos": [180, 200],
+                                "applicationsLinkPos": [480, 200]
+                            }},
+                            "firstLaunchSetup": {{
+                                "promptMoveToApplications": true,
+                                "allowUserApplicationsFallback": true,
+                                "loginItemSmAppService": true
+                            }}
+                        }},
+                        "ubuntu": {{
+                            "formats": ["deb", "appimage"],
+                            "aptRepo": {{ "enabled": true, "gpgSigned": true }},
+                            "integrateDesktop": {{
+                                "desktopFileId": "com.example.studio.desktop",
+                                "cliSymlink": "~/.local/bin/acme",
+                                "systemdUserService": true
+                            }}
+                        }},
+                        "cli": {{
+                            "name": "acme",
+                            "registerPath": true,
+                            "completions": ["bash", "zsh", "fish", "powershell"]
+                        }},
+                        "companions": [{{
+                            "name": "studio-daemon",
+                            "bin": "target/release/studio-daemon",
+                            "lockstepVersion": true,
+                            "service": {{
+                                "macosLaunchAgent": true,
+                                "ubuntuSystemdUser": true,
+                                "windowsBackgroundTask": true
+                            }}
+                        }}],
+                        "hooks": {{
+                            "postInstall": "studio-daemon setup --non-interactive",
+                            "preUpdate": "studio-daemon drain --timeout 5s",
+                            "preUninstall": "studio-daemon teardown"
+                        }},
+                        "userDataDirs": {{
+                            "windows": "%APPDATA%\\\\acme-studio",
+                            "macos": "~/Library/Application Support/com.example.studio",
+                            "ubuntu": ["~/.local/share/acme-studio", "~/.config/acme-studio"]
+                        }}
+                    }},
+                    "mobile": {{
+                        "ios": {{
+                            "appStoreId": "1234567890",
+                            "testFlightUrl": "https://testflight.apple.com/join/EXAMPLE"
+                        }},
+                        "android": {{
+                            "playPackageId": "com.example.studio",
+                            "enterpriseDirectApk": false
+                        }}
+                    }},
+                    "web": {{
+                        "pwa": true,
+                        "display": "standalone",
+                        "precacheOffline": true,
+                        "sri": "sha384"
+                    }},
+                    "tui": {{
+                        "binName": "acme",
+                        "installers": ["shell", "powershell", "homebrew", "scoop"]
+                    }}
+                }},
+                "updater": {{
+                    "channel": "stable",
+                    "endpoint": "https://releases.example.com/acme-studio/manifest.json",
+                    "publicKey": "ed25519:{public}",
+                    "tier1Ota": {{
+                        "enabled": true,
+                        "targets": ["desktop", "ios", "android"],
+                        "storePolicyStrictJsAssetsOnly": true,
+                        "trialSeconds": 10,
+                        "autoRollback": true
+                    }},
+                    "tier2Native": {{
+                        "windowsDelta": {{
+                            "enabled": true,
+                            "compression": "zstd",
+                            "atomicDualSlot": true
+                        }},
+                        "macosDelta": {{
+                            "enabled": true,
+                            "compression": "zstd",
+                            "atomicBundleSwap": true
+                        }},
+                        "ubuntu": {{
+                            "deb": "apt_upgrade",
+                            "appimageDelta": {{
+                                "enabled": true,
+                                "compression": "zstd",
+                                "atomicDualSlot": true
+                            }}
+                        }},
+                        "ios": {{ "onAbiMismatch": "store_redirect" }},
+                        "android": {{
+                            "playInAppUpdate": "flexible",
+                            "enterpriseApkPackageInstaller": false
+                        }},
+                        "tuiDelta": {{
+                            "enabled": true,
+                            "compression": "zstd",
+                            "keepPreviousBinary": true
+                        }}
+                    }},
+                    "web": {{
+                        "serviceWorkerAtomicSwap": true,
+                        "bootGuardSeconds": 5,
+                        "rollbackPreviousCache": true
+                    }}
+                }}
+            }}"#
+        );
+        let (config, unknown) = parse_config(&text).unwrap();
+        assert!(unknown.is_empty(), "{unknown:?}");
+        let installer = config.installer.as_ref().unwrap();
+        installer.check().unwrap();
+        assert_eq!(
+            installer.windows_format().unwrap(),
+            crate::installer::WindowsFormat::SetupExe
+        );
+        assert_eq!(
+            installer.desktop.windows.as_ref().unwrap().entry.as_deref(),
+            Some("installer/WindowsSetupApp.tsx")
+        );
+        let updater = config.updater.as_ref().unwrap();
+        updater.check_schema().unwrap();
+        assert_eq!(updater.channel.as_deref(), Some("stable"));
+        let (url, key) = crate::updater::resolved_source(updater).unwrap();
+        assert_eq!(
+            url.as_deref(),
+            Some("https://releases.example.com/acme-studio/manifest.json")
+        );
+        assert_eq!(key.as_deref(), Some(public.as_str()));
+
+        let (bad_format, _) =
+            parse_config(r#"{ "installer": { "desktop": { "windows": { "format": "msi" } } } }"#)
+                .unwrap();
+        let err = bad_format
+            .installer
+            .unwrap()
+            .check()
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("setup-exe"), "{err}");
+
+        let (bad_scope, _) = parse_config(
+            r#"{ "installer": { "desktop": { "windows": { "format": "setup-exe", "defaultScope": "admin" } } } }"#,
+        )
+        .unwrap();
+        let err = bad_scope
+            .installer
+            .unwrap()
+            .check()
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("defaultScope"), "{err}");
+
+        let (bad_delta, _) = parse_config(
+            r#"{ "updater": { "tier2Native": { "windowsDelta": { "compression": "gzip" } } } }"#,
+        )
+        .unwrap();
+        let err = bad_delta
+            .updater
+            .unwrap()
+            .check_schema()
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("zstd"), "{err}");
     }
 
     #[test]

@@ -61,7 +61,7 @@ good, whatever the version number says. Between releases, and before the first c
    unless the header's `critical` names them, so a package published with a lower minimum runtime
    (`flow publish --min-runtime`) runs on the older runtimes it names ("Format evolution" in `flow-package`).
    `flow.json` and what bundles carry from it hold both ways too: what a reader cannot read, a key it does not
-   know at any depth (`updater.channel`, a capability) or a value of a form it does not know (`"build": "7"`, a
+   know at any depth (`updater.futureChannel`, a capability) or a value of a form it does not know (`"build": "7"`, a
    tailwind color of a newer syntax), is a warning and is left out entry by entry, never an error, at build time
    and at run time alike, and the rest applies: `flow-command`'s `package::parse_config` (unknown keys through
    `serde_ignored`, values through `serde_path_to_error`, removed and read again), the
