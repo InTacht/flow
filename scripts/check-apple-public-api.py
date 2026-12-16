@@ -14,8 +14,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Symbols the Apple ObjC runtime and Rust's ObjC glue emit in every
-# binary. They are not private framework SPI.
+# Symbols the Apple ObjC runtime, Darwin public CRT/dyld headers
+# (`<crt_externs.h>`, `<mach-o/dyld.h>`), and Rust's std/ObjC glue emit in
+# every macOS binary. They are public system ABI, not private framework SPI.
 DEFAULT_ALLOW = {
     "__NSConcreteStackBlock",
     "__NSConcreteGlobalBlock",
@@ -30,6 +31,14 @@ DEFAULT_ALLOW = {
     "NSConcreteStackBlock",
     "NSConcreteGlobalBlock",
     "NSConcreteMallocBlock",
+    "__NSGetArgc",
+    "__NSGetArgv",
+    "__NSGetEnviron",
+    "__NSGetExecutablePath",
+    "_NSGetArgc",
+    "_NSGetArgv",
+    "_NSGetEnviron",
+    "_NSGetExecutablePath",
 }
 
 OBJC_CLASS_PREFIXES = (
@@ -178,6 +187,10 @@ def self_test() -> int:
                 "U _OBJC_CLASS_$_CAFilter",
                 "U __NSPrivateHelper",
                 "U __NSConcreteStackBlock",
+                "U __NSGetArgc",
+                "U __NSGetArgv",
+                "U __NSGetEnviron",
+                "U __NSGetExecutablePath",
             ]
         ),
         allow,
