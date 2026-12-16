@@ -4609,6 +4609,7 @@ mod tests {
             states,
             position: 0,
             group: &|_| group,
+            containers: &[],
         };
         let mut style = Style::default();
         let mut props = ClassProps::default();
@@ -4658,6 +4659,7 @@ mod tests {
                 states: 0,
                 position: 0,
                 group: &|_| 0,
+                containers: &[],
             };
             let mut style = Style::default();
             list.apply(
@@ -4845,6 +4847,7 @@ mod tests {
                 states: 0,
                 position: 0,
                 group: &|_| 0,
+                containers: &[],
             },
             &PRESETS,
             &mut style,
@@ -4875,6 +4878,7 @@ mod tests {
                 states: 0,
                 position: 0,
                 group: &|_| 0,
+                containers: &[],
             },
             &PRESETS,
             &mut style,

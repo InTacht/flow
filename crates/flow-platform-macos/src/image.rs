@@ -1240,7 +1240,7 @@ fn want(view: &FlowView) -> (Want, Look) {
         .as_ref()
         .map(|e| &e.filters[..])
         .unwrap_or(&[]);
-    let blur = flow_kernel::blur_radius(filters).0;
+    let blur = flow_kernel::animated_blur(filters, s.anim.blur).0;
     let own = s.image.as_ref().map_or(0.0, |i| i.options.blur_radius.0);
     let want = Want {
         size: s.frame.size,

@@ -807,6 +807,15 @@ pub fn compose_color_matrices(filters: &[Filter]) -> Option<[f32; 20]> {
     out
 }
 
+/// Blur radius in points: `animated` when a running animation set one,
+/// otherwise the blur filters in `filters`.
+pub fn animated_blur(filters: &[Filter], animated: Option<Points>) -> Points {
+    match animated {
+        Some(Points(radius)) => Points(radius.max(0.0)),
+        None => blur_radius(filters),
+    }
+}
+
 /// The total blur radius of `filters`.
 pub fn blur_radius(filters: &[Filter]) -> Points {
     filters
@@ -1000,6 +1009,10 @@ pub enum GlassEffect {
     Regular,
     /// Clearer glass, taking less color from what is behind it.
     Clear,
+    /// Standard glass that reacts to pointer movement.
+    RegularInteractive,
+    /// Clear glass that reacts to pointer movement.
+    ClearInteractive,
 }
 
 impl GlassEffect {
@@ -1009,7 +1022,17 @@ impl GlassEffect {
             GlassEffect::None => "none",
             GlassEffect::Regular => "regular",
             GlassEffect::Clear => "clear",
+            GlassEffect::RegularInteractive => "regular interactive",
+            GlassEffect::ClearInteractive => "clear interactive",
         }
+    }
+
+    /// Whether the material follows the pointer.
+    pub fn interactive(self) -> bool {
+        matches!(
+            self,
+            GlassEffect::RegularInteractive | GlassEffect::ClearInteractive
+        )
     }
 
     /// Parses a glass effect name.
@@ -1018,6 +1041,8 @@ impl GlassEffect {
             "none" => GlassEffect::None,
             "regular" => GlassEffect::Regular,
             "clear" => GlassEffect::Clear,
+            "regular interactive" => GlassEffect::RegularInteractive,
+            "clear interactive" => GlassEffect::ClearInteractive,
             _ => return None,
         })
     }

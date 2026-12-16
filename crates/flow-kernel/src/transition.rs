@@ -1,3 +1,6 @@
+//! Cross-screen flights (`sharedElement`) are matched in
+//! [`crate::navigation::match_shared_elements`]. Reduced motion cross-fades.
+//!
 //! What animates on one view, without the view: `LayoutAnimation`
 //! (frames, insertions, removals), style `transition`s (a text's color
 //! included) and keyframe `animation`s (`spin`, `ping`, `pulse`,

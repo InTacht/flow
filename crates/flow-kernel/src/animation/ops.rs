@@ -34,6 +34,8 @@ pub enum AnimationProp {
     /// hands the value to the component under the slot's name
     /// ([`crate::mount::MountItem::ComponentPropSlots`]), a number or a color.
     ComponentSlot(u16),
+    /// `filter: blur()` radius, in points.
+    Blur,
 }
 
 /// The value of a native component's animated prop
@@ -82,6 +84,7 @@ impl AnimationProp {
             "backgroundColor" => AnimationProp::BackgroundColor,
             "borderColor" => AnimationProp::BorderColor,
             "color" => AnimationProp::Color,
+            "blur" | "filter" => AnimationProp::Blur,
             "top" => AnimationProp::StickyTop,
             "left" => AnimationProp::StickyLeft,
             _ => return None,

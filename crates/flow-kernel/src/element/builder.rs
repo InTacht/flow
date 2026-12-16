@@ -2366,6 +2366,12 @@ pub trait Interactive: Element {
         self
     }
 
+    /// Tag matched with a view of the same tag on the next or previous screen.
+    fn shared_element(mut self, tag: &str) -> Self {
+        super::host::set(self.node(), Prop::SharedElement(Some(tag.into())));
+        self
+    }
+
     /// The HTML element the web draws the view as (a paragraph, a
     /// landmark, a list), for search engines and readers of the page's
     /// markup, where `role` cannot say it: headings are

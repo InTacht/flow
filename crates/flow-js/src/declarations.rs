@@ -198,7 +198,10 @@ export interface OverlayProps extends CommonProps, OverlayHostProps {
   style?: StyleProp<ViewStyle>;
 }
 
-/** What JS sets on a Rust component's host itself: the app's classes
+/** `sharedElement` and `sharedTransition` are view props. A matching tag
+ * flies between screens; reduced motion cross-fades.
+ *
+ * What JS sets on a Rust component's host itself: the app's classes
  * (appended to the component's own), its inline and state styles, its test id, its
  * tooltip, layout events, desktop file drops on it, the mouse over it, a context menu
  * asked for over it and the ref

@@ -1318,6 +1318,11 @@ pub struct Style {
     /// depth the view gives its children's 3D transforms, seen from its
     /// center; the core composes it into their transforms.
     pub perspective: Option<Points>,
+    /// Custom properties (`--token`) set on this style.
+    pub(crate) vars: Vec<(Box<str>, Box<str>)>,
+    /// Lengths written as `var()` or linear `calc()`, kept so a node can
+    /// resolve them again against inherited custom properties.
+    pub(crate) length_exprs: Vec<(StyleKey, Box<str>)>,
 }
 
 /// Values of properties that take effect only together with another one,
@@ -1736,6 +1741,8 @@ impl Default for Style {
             logical: Logical::default(),
             pending: Pending::default(),
             perspective: None,
+            vars: Vec::new(),
+            length_exprs: Vec::new(),
         }
     }
 }
@@ -1858,7 +1865,7 @@ style_keys! {
     BackdropFilter = "backdropFilter": View "string" "CSS filters of what is behind the view (`blur(10px)`).",
     MaskImage = "maskImage": View "string" "A CSS gradient whose alpha decides how much of the view is drawn, fully where opaque and not at all where transparent: `linear-gradient(...)`, `radial-gradient(...)`, `conic-gradient(...)`. Masks everything the view draws, its backdrop filter included, whose blur then draws without the system material's tint. Not drawn on Windows and GPUI.",
     ClipPath = "clipPath": View "string" "CSS's `clip-path` with an `inset()` shape: `\"inset(8px 0 0 50% round 12px)\"` moves each edge in (one to four lengths or percentages of the width or height, as `margin`) and rounds the corners (`round`, one to four radii in points), or `\"none\"`. Everything the view draws, the views in it included, shows only inside the shape, and only there does a press reach the view or the views in it. It transitions (`transitionProperty: \"clip-path\"`, or `all`), each edge and radius on its own, so a panel can open out of a corner; to or from `none` it changes at once, as in CSS.",
-    GlassEffect = "glassEffect": View "\"none\" | \"regular\" | \"clear\"" "A glass material behind the view's content (Apple's Liquid Glass). Drawn on iOS 26 and macOS 26 and later; elsewhere the view's `backdropFilter` is drawn as before, so give a glass view a blur to fall back to.",
+    GlassEffect = "glassEffect": View "\"none\" | \"regular\" | \"clear\" | \"regular interactive\" | \"clear interactive\"" "A glass material behind the view's content (Apple's Liquid Glass). `interactive` follows the pointer. Drawn on iOS 26 and macOS 26 and later; elsewhere the view's `backdropFilter` is drawn as before, so give a glass view a blur to fall back to.",
     GlassTintColor = "glassTintColor": View "ColorValue" "A tint of the glass material (`glassEffect`; iOS 26 and macOS 26 and later): the color the native glass takes on, or `null` for the system default. A transparent color is an explicit tint, not a reset. Has no effect without glass; the blur fallback on earlier systems stays unchanged.",
     MixBlendMode = "mixBlendMode": View "\"normal\" | \"multiply\" | \"screen\" | \"overlay\" | \"darken\" | \"lighten\" | \"color-dodge\" | \"color-burn\" | \"hard-light\" | \"soft-light\" | \"difference\" | \"exclusion\" | \"hue\" | \"saturation\" | \"color\" | \"luminosity\" | \"plus-darker\" | \"plus-lighter\"" "How the view blends with what is behind it.",
     OutlineWidth = "outlineWidth": View "number" "A line outside the border that takes no space.",
@@ -2248,6 +2255,30 @@ pub struct StylePatch {
     decls: Vec<StyleDecl>,
 }
 
+fn set_custom(style: &mut Style, name: &str, value: StyleValue<'_>) -> Result<(), StyleError> {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(StyleError::UnknownProperty);
+    }
+    let text = match value {
+        StyleValue::Null => {
+            style.vars.retain(|(key, _)| key.as_ref() != name);
+            return Ok(());
+        }
+        StyleValue::Str(s) => s.to_owned(),
+        StyleValue::Number(n) => format!("{n}px"),
+    };
+    if let Some((_, slot)) = style.vars.iter_mut().find(|(key, _)| key.as_ref() == name) {
+        *slot = text.into();
+    } else {
+        style.vars.push((name.into(), text.into()));
+    }
+    Ok(())
+}
+
 impl StylePatch {
     /// Applies `decl` to `style` and records it if it applied. A default
     /// ([`StyleDecl::Default`]) applies unless the patch sets the property.
@@ -2275,6 +2306,25 @@ impl StylePatch {
         key: &str,
         value: StyleValue<'_>,
     ) -> Result<(), StyleError> {
+        if let Some(name) = key.strip_prefix("--") {
+            return set_custom(style, name, value);
+        }
+        if let StyleValue::Str(raw) = value
+            && (raw.contains("var(") || (raw.contains("calc(") && !raw.contains("env(")))
+            && let Some(parsed) = StyleKey::parse(key)
+        {
+            style.length_exprs.retain(|(k, _)| *k != parsed);
+            style.length_exprs.push((parsed, raw.into()));
+            if let Some(resolved) = crate::css::eval_length(raw, &mut |name| style.var_raw(name)) {
+                return match resolved {
+                    crate::css::EvalLen::Px(n) => self.set(style, key, StyleValue::Number(n)),
+                    crate::css::EvalLen::Pct(f) => {
+                        let owned = format!("{}%", f * 100.0);
+                        self.set(style, key, StyleValue::Str(&owned))
+                    }
+                };
+            }
+        }
         let key = StyleKey::parse(key).ok_or(StyleError::UnknownProperty)?;
         if matches!(value, StyleValue::Null) && self.has_shorthand_of(key) {
             return Ok(());
@@ -2517,6 +2567,13 @@ impl Len {
         match v {
             StyleValue::Number(n) => Ok(Len::Px(n)),
             StyleValue::Str("auto") => Ok(Len::Auto),
+            StyleValue::Str(s) if s.contains("var(") || s.contains("calc(") => {
+                match crate::css::eval_length(s, &mut |_| None) {
+                    Some(crate::css::EvalLen::Px(n)) => Ok(Len::Px(n)),
+                    Some(crate::css::EvalLen::Pct(f)) => Ok(Len::Pct(f)),
+                    None => Err(StyleError::InvalidValue),
+                }
+            }
             StyleValue::Str(s) => s
                 .strip_suffix('%')
                 .and_then(|p| p.trim().parse::<f32>().ok())
@@ -3824,8 +3881,44 @@ impl Style {
         }
     }
 
+    /// The raw text of custom property `--name` set on this style.
+    pub(crate) fn var_raw(&self, name: &str) -> Option<String> {
+        self.vars
+            .iter()
+            .rev()
+            .find(|(key, _)| key.as_ref() == name)
+            .map(|(_, value)| value.to_string())
+    }
+
+    /// Length expressions on this style, resolved with `ancestors`
+    /// (nearest first) after this style's own custom properties.
+    pub(crate) fn resolved_lengths(
+        &self,
+        ancestors: &[(&str, &str)],
+    ) -> Vec<(StyleKey, crate::css::EvalLen)> {
+        self.length_exprs
+            .iter()
+            .filter_map(|(key, expr)| {
+                let len = crate::css::eval_length(expr, &mut |name| {
+                    self.var_raw(name).or_else(|| {
+                        ancestors
+                            .iter()
+                            .find(|(key, _)| *key == name)
+                            .map(|(_, value)| (*value).to_owned())
+                    })
+                })?;
+                Some((*key, len))
+            })
+            .collect()
+    }
+
     /// Sets one property using its React Native name.
     pub fn set(&mut self, key: &str, value: StyleValue<'_>) -> Result<(), StyleError> {
+        let custom = key.starts_with("--");
+        let expr = matches!(value, StyleValue::Str(raw) if raw.contains("var(") || (raw.contains("calc(") && !raw.contains("env(")));
+        if custom || expr {
+            return StylePatch::default().set(self, key, value);
+        }
         self.set_key(
             StyleKey::parse(key).ok_or(StyleError::UnknownProperty)?,
             value,
@@ -5553,6 +5646,13 @@ mod tests {
     fn glass_effect_parses() {
         let mut s = Style::default();
         assert_eq!(s.view.glass_effect, GlassEffect::None);
+        s.set("glassEffect", StyleValue::Str("regular interactive"))
+            .unwrap();
+        assert_eq!(s.view.glass_effect, GlassEffect::RegularInteractive);
+        assert_eq!(s.view.glass_effect.name(), "regular interactive");
+        s.set("glassEffect", StyleValue::Str("clear interactive"))
+            .unwrap();
+        assert_eq!(s.view.glass_effect, GlassEffect::ClearInteractive);
         s.set("glassEffect", StyleValue::Str("regular")).unwrap();
         assert_eq!(s.view.glass_effect, GlassEffect::Regular);
         s.set("glassEffect", StyleValue::Str("clear")).unwrap();
@@ -5570,6 +5670,43 @@ mod tests {
         assert_eq!(
             s.set("glassEffect", StyleValue::Number(1.0)),
             Err(StyleError::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn custom_lengths_inherit_and_calc() {
+        let mut parent = Style::default();
+        parent.set("--space", StyleValue::Str("12px")).unwrap();
+        let mut child = Style::default();
+        child
+            .set("width", StyleValue::Str("var(--space, 4px)"))
+            .unwrap();
+        child
+            .set("height", StyleValue::Str("calc(8px + 4px)"))
+            .unwrap();
+        let chain = [("space", "12px")];
+        let resolved = child.resolved_lengths(&chain);
+        assert!(resolved.iter().any(|(key, len)| {
+            *key == StyleKey::Width && *len == crate::css::EvalLen::Px(12.0)
+        }));
+        assert!(resolved.iter().any(|(key, len)| {
+            *key == StyleKey::Height && *len == crate::css::EvalLen::Px(12.0)
+        }));
+        let mut cycled = Style::default();
+        cycled.set("--a", StyleValue::Str("var(--a, 3px)")).unwrap();
+        cycled
+            .set("width", StyleValue::Str("var(--a, 9px)"))
+            .unwrap();
+        let resolved = cycled.resolved_lengths(&[]);
+        assert!(
+            resolved
+                .iter()
+                .any(|(_, len)| *len == crate::css::EvalLen::Px(3.0))
+        );
+        assert_eq!(parent.var_raw("space").as_deref(), Some("12px"));
+        assert_eq!(
+            crate::geometry::points_from_calc("calc(10px * 2)"),
+            Some(crate::geometry::Points(20.0))
         );
     }
 

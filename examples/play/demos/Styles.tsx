@@ -123,7 +123,7 @@ function LiquidGlass() {
   const state = signal("Rest: press, hold, or drag off");
   const presses = signal(0);
 
-  const glassStyle = (shape: "pill" | "circle", effect: "regular" | "clear"): ViewStyle => ({
+  const glassStyle = (shape: "pill" | "circle", effect: "regular" | "clear" | "regular interactive" | "clear interactive"): ViewStyle => ({
     ...(shape === "pill"
       ? { minWidth: 108, height: 36, paddingHorizontal: 18, borderRadius: 18 }
       : { width: 40, height: 40, borderRadius: 20 }),
@@ -134,7 +134,7 @@ function LiquidGlass() {
     backgroundColor: isDark() ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.18)",
   });
 
-  function GlassButton(props: { testID: string; name: string; label: string; shape: "pill" | "circle"; effect: () => "regular" | "clear" }) {
+  function GlassButton(props: { testID: string; name: string; label: string; shape: "pill" | "circle"; effect: () => "regular" | "clear" | "regular interactive" | "clear interactive" }) {
     return (
       <View
         testID={props.testID}
@@ -152,7 +152,7 @@ function LiquidGlass() {
     );
   }
 
-  function GlassColumn(props: { heading: () => string; prefix: string; label: string; symbol: string; effect: () => "regular" | "clear" }) {
+  function GlassColumn(props: { heading: () => string; prefix: string; label: string; symbol: string; effect: () => "regular" | "clear" | "regular interactive" | "clear interactive" }) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}>
         <Text style={{ fontSize: 12, fontWeight: "600", color: "#ffffff", textShadow: "0 1px 3px rgba(0,0,0,0.6)" }}>
@@ -201,11 +201,11 @@ function LiquidGlass() {
         <View style={{ flex: 1, flexDirection: "row", padding: 16, gap: 16 }}>
           <GlassColumn heading={() => "Regular"} prefix="regular" label="Regular" symbol="+" effect={() => "regular"} />
           <GlassColumn
-            heading={() => (clearMode() ? "Clear" : "Regular (alt)")}
+            heading={() => (clearMode() ? "Clear interactive" : "Regular interactive")}
             prefix="alt"
             label={clearMode() ? "Clear" : "Regular"}
             symbol="★"
-            effect={() => (clearMode() ? "clear" : "regular")}
+            effect={() => (clearMode() ? "clear interactive" : "regular interactive")}
           />
         </View>
       </View>

@@ -65,6 +65,7 @@ mod rust_scrolling;
 mod rust_styles;
 mod rust_touch;
 mod shader;
+mod shared_element;
 mod shutdown;
 mod split;
 mod split_view;

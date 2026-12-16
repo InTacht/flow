@@ -1102,6 +1102,10 @@ impl Node {
     }
 }
 
+fn phase_us(start: std::time::Instant) -> u64 {
+    (start.elapsed().as_micros() as u64).max(1)
+}
+
 /// Taffy context of a text block.
 struct TextContext<P> {
     text: Arc<AttributedText>,
@@ -1321,6 +1325,24 @@ struct Retags {
 /// JS turn to get the [`MountBatch`] for the platform. Lists may then ask
 /// the runtime to render more items ([`Core::take_list_binds`]); the engine
 /// runs those and commits again within the same frame.
+/// Phase times of [`Core::commit`], in microseconds, plus cache hits.
+/// Counters only grow: each commit adds the work it did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CommitPhases {
+    /// Component renders and the reactive answers that ran with them.
+    pub reactive_eval_us: u64,
+    /// Style, class, and color resolution.
+    pub style_resolve_us: u64,
+    /// Layout, including a second pass after container queries.
+    pub layout_us: u64,
+    /// Diffing the tree into mount items.
+    pub diff_mount_us: u64,
+    /// Layout cache hits since the core was created.
+    pub layout_cache_hits: u64,
+    /// Text measurement cache hits since the core was created.
+    pub text_cache_hits: u64,
+}
+
 pub struct Core<M: TextEngine> {
     nodes: Slab<Node>,
     /// Node id -> key + 1 (0 = none). Ids are dense, so this is a flat vec.
@@ -1503,6 +1525,15 @@ pub struct Core<M: TextEngine> {
     /// Batches handed out so far: tells this batch's mount indexes from
     /// earlier ones'.
     batches: u64,
+    /// [`CommitPhases`] accumulated by [`Core::commit`].
+    phases: CommitPhases,
+    /// A container-query restyle already ran in this commit.
+    container_guard: bool,
+    /// Custom properties (`--token`) by node. Kept off [`Node`]: the record
+    /// has a size budget, and most nodes set none.
+    custom_props: rustc_hash::FxHashMap<Key, Vec<(Box<str>, Box<str>)>>,
+    /// `@container` name (`""` unnamed) and the content width last laid out.
+    containers: rustc_hash::FxHashMap<Key, (Box<str>, f32)>,
     /// Component roots taking their kind in this round of renders
     /// ([`Core::retag`]).
     retags: Option<Box<Retags>>,
@@ -1839,6 +1870,10 @@ impl<M: TextEngine> Core<M> {
             root,
             viewport,
             mount: Vec::new(),
+            phases: CommitPhases::default(),
+            container_guard: false,
+            custom_props: rustc_hash::FxHashMap::default(),
+            containers: rustc_hash::FxHashMap::default(),
             track_tree_order: false,
             tree_order_changed: false,
             tab_places_stale: false,
@@ -3471,6 +3506,11 @@ impl<M: TextEngine> Core<M> {
             .map(Points)
     }
 
+    /// Phase counters accumulated by every [`Core::commit`].
+    pub fn commit_phases(&self) -> CommitPhases {
+        self.phases
+    }
+
     /// Finishes a turn: rebuilds text, runs layout, updates lists and
     /// returns the mount items, or `None` when nothing changed.
     pub fn commit(&mut self) -> Option<MountBatch> {
@@ -3563,6 +3603,9 @@ impl<M: TextEngine> Core<M> {
             }
             self.mount.push(MountItem::TreeOrder(order));
         }
+        self.phases.layout_cache_hits = self.layout.cache_hits();
+        self.phases.text_cache_hits = self.measure_cache.hits;
+        self.container_guard = false;
         if self.mount.is_empty() || matches!(self.mount[..], [MountItem::LayoutAnimation(_)]) {
             self.mount.clear();
             None
@@ -3602,7 +3645,13 @@ impl<M: TextEngine> Core<M> {
             self.sync_scrollbars();
         }
         // The views' patches and the views to make first.
+        let reactive = std::time::Instant::now();
         self.render_components();
+        self.phases.reactive_eval_us = self
+            .phases
+            .reactive_eval_us
+            .saturating_add(phase_us(reactive));
+        let styled = std::time::Instant::now();
         // The children that moved, the app's and those the components just
         // placed, styled at their places before anything reads their styles
         // (`position: fixed`, the color they pass on).
@@ -3654,7 +3703,12 @@ impl<M: TextEngine> Core<M> {
             self.sync_relations();
         }
         self.flush_dirty();
+        self.phases.style_resolve_us = self
+            .phases
+            .style_resolve_us
+            .saturating_add(phase_us(styled));
         let relayout = self.needs_layout;
+        let laid = std::time::Instant::now();
         if relayout {
             self.needs_layout = false;
             let settling = std::mem::take(&mut self.resize_settling);
@@ -3688,7 +3742,12 @@ impl<M: TextEngine> Core<M> {
                 self.emit_frames(key);
             }
             self.keep_resize_anchors(anchors);
+            self.sync_container_queries();
         }
+        if relayout {
+            self.phases.layout_us = self.phases.layout_us.saturating_add(phase_us(laid));
+        }
+        let diffed = std::time::Instant::now();
         // Placeholders sized again are laid out again, in another round,
         // before culling looks at them.
         let sized = relayout && !self.placeholders.is_empty() && self.size_placeholders();
@@ -4062,6 +4121,44 @@ impl<M: TextEngine> Core<M> {
             self.mount.push(MountItem::Command { id, command });
         }
         self.commands.append(&mut kept);
+        self.phases.diff_mount_us = self.phases.diff_mount_us.saturating_add(phase_us(diffed));
+    }
+
+    /// One extra layout when a container's content width changed, then stop.
+    fn sync_container_queries(&mut self) {
+        if self.container_guard {
+            return;
+        }
+        let mut changed = Vec::new();
+        for (&key, (_, width)) in &self.containers {
+            let Some(node) = self.nodes.get(key as usize) else {
+                continue;
+            };
+            let Some(layout) = node.layout else {
+                continue;
+            };
+            let laid = self.layout.unrounded_layout(layout).size.width;
+            if (laid - width).abs() > 0.5 {
+                changed.push((key, laid));
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        self.container_guard = true;
+        for (key, width) in changed {
+            if let Some(slot) = self.containers.get_mut(&key) {
+                slot.1 = width;
+            }
+            self.restyle_subtree(key, crate::tailwind::deps::CONTAINER);
+        }
+        self.needs_layout = true;
+        if self.layout_main() {
+            let root = self.root;
+            self.emit_frames(root);
+        }
+        self.layout_roots();
+        self.layout_cells();
     }
 
     #[inline]
@@ -4709,6 +4806,47 @@ impl<M: TextEngine> Core<M> {
         self.set_style(id, *style)
     }
 
+    /// Rewrites `var()` and linear `calc()` lengths using this node's custom
+    /// properties, then its ancestors (nearest first).
+    fn apply_custom_lengths(
+        &self,
+        key: Key,
+        layout: &mut taffy::Style,
+        own: &[(Box<str>, Box<str>)],
+        exprs: &[(crate::style::StyleKey, Box<str>)],
+    ) {
+        if exprs.is_empty() {
+            return;
+        }
+        let mut chain: Vec<(&str, &str)> = Vec::new();
+        let mut parent = self.nodes[key as usize].parent;
+        let mut guard = 0u8;
+        while parent != NO_KEY && guard < 64 {
+            if let Some(vars) = self.custom_props.get(&parent) {
+                for (name, value) in vars {
+                    chain.push((name.as_ref(), value.as_ref()));
+                }
+            }
+            parent = self.nodes[parent as usize].parent;
+            guard += 1;
+        }
+        let mut probe = crate::style::Style::default();
+        probe.vars = own.to_vec();
+        probe.length_exprs = exprs.to_vec();
+        let resolved = probe.resolved_lengths(&chain);
+        for (prop, len) in resolved {
+            let dim = match len {
+                crate::css::EvalLen::Px(n) => taffy::Dimension::length(n),
+                crate::css::EvalLen::Pct(f) => taffy::Dimension::percent(f),
+            };
+            match prop {
+                crate::style::StyleKey::Width => layout.size.width = dim,
+                crate::style::StyleKey::Height => layout.size.height = dim,
+                _ => {}
+            }
+        }
+    }
+
     fn set_style(&mut self, id: NodeId, style: Style) -> Result<(), ApplyError> {
         let key = self.key(id)?;
         let node = &mut self.nodes[key as usize];
@@ -4724,6 +4862,8 @@ impl<M: TextEngine> Core<M> {
             logical,
             pending,
             perspective: child_perspective,
+            vars,
+            length_exprs,
         } = style;
         if animated
             .iter()
@@ -4889,7 +5029,6 @@ impl<M: TextEngine> Core<M> {
         if z_changed {
             self.restack(key);
         }
-        let node = &mut self.nodes[key as usize];
         // `overflow: "hidden"` clips in layout as well as in paint: what a box
         // clips away must not reach an enclosing scroll view's content size,
         // or a child laid out wider than its box and scaled down with a
@@ -4903,12 +5042,22 @@ impl<M: TextEngine> Core<M> {
         // An input always clips: it scrolls its own text, so text taller than
         // its box (a fixed height, a `maxHeight`) stays in it and must not
         // grow the content size of a scroll view around it.
-        let clip = if node.view_style.overflow_hidden || node.kind == Kind::Input {
-            taffy::Overflow::Clip
-        } else {
-            taffy::Overflow::Visible
+        let clip = {
+            let node = &self.nodes[key as usize];
+            if node.view_style.overflow_hidden || node.kind == Kind::Input {
+                taffy::Overflow::Clip
+            } else {
+                taffy::Overflow::Visible
+            }
         };
+        self.apply_custom_lengths(key, &mut layout, &vars, &length_exprs);
+        if vars.is_empty() {
+            self.custom_props.remove(&key);
+        } else {
+            self.custom_props.insert(key, vars);
+        }
         layout.overflow = taffy::Point { x: clip, y: clip };
+        let node = &mut self.nodes[key as usize];
         if node.kind.derives_layout() || node.fixed_view {
             node.base_layout = Some(Box::new(layout));
             self.sync_layout_style(key);
@@ -6575,6 +6724,20 @@ impl<M: TextEngine> Core<M> {
                 self.set_part_class(key, classes::Part::Content, &names);
                 return Ok(());
             }
+            Prop::SharedElement(value) => {
+                let props = node.props.get_or_insert_default();
+                if props.shared_element != value {
+                    props.shared_element = value;
+                    flags |= dirty::VIEW_PROPS;
+                }
+            }
+            Prop::SharedTransition(value) => {
+                let props = node.props.get_or_insert_default();
+                if props.shared_transition_ms != value {
+                    props.shared_transition_ms = value;
+                    flags |= dirty::VIEW_PROPS;
+                }
+            }
             Prop::TestId(value) => {
                 let props = node.props.get_or_insert_default();
                 if props.test_id != value {
@@ -7583,6 +7746,8 @@ impl<M: TextEngine> Core<M> {
         }
         self.cancel_web_evaluations(id);
         self.webview_released(id);
+        self.custom_props.remove(&key);
+        self.containers.remove(&key);
         if key == self.root {
             return Ok(());
         }

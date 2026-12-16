@@ -344,6 +344,69 @@ impl Reported {
     }
 }
 
+/// One view flying from the outgoing screen to the incoming screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SharedFlight {
+    /// The tag both screens used.
+    pub tag: &'static str,
+    /// Frame on the outgoing screen.
+    pub from: Bounds<Points>,
+    /// Frame on the incoming screen.
+    pub to: Bounds<Points>,
+    /// Progress of the cross-fade, 0 on the outgoing view.
+    pub opacity: f32,
+    /// Reduced motion: hold `to` and fade, instead of moving.
+    pub cross_fade: bool,
+}
+
+/// Pairs outgoing and incoming `sharedElement` tags. The first pair of each
+/// tag wins. Unmatched tags are omitted. `reduce_motion` cross-fades.
+pub fn match_shared_elements(
+    outgoing: &[(&'static str, Bounds<Points>)],
+    incoming: &[(&'static str, Bounds<Points>)],
+    reduce_motion: bool,
+) -> Vec<SharedFlight> {
+    let mut flights = Vec::new();
+    for (tag, from) in outgoing {
+        if flights.iter().any(|f: &SharedFlight| f.tag == *tag) {
+            continue;
+        }
+        let Some((_, to)) = incoming.iter().find(|(name, _)| name == tag) else {
+            continue;
+        };
+        flights.push(SharedFlight {
+            tag,
+            from: *from,
+            to: *to,
+            opacity: 0.0,
+            cross_fade: reduce_motion,
+        });
+    }
+    flights
+}
+
+impl SharedFlight {
+    /// Geometry and opacity at progress `t` (0 to 1).
+    pub fn at(self, t: f32) -> (Bounds<Points>, f32) {
+        let t = t.clamp(0.0, 1.0);
+        if self.cross_fade {
+            return (self.to, t);
+        }
+        let lerp = |a: f32, b: f32| a + (b - a) * t;
+        let bounds = Bounds {
+            origin: crate::Point {
+                x: Points(lerp(self.from.origin.x.0, self.to.origin.x.0)),
+                y: Points(lerp(self.from.origin.y.0, self.to.origin.y.0)),
+            },
+            size: Size {
+                width: Points(lerp(self.from.size.width.0, self.to.size.width.0)),
+                height: Points(lerp(self.from.size.height.0, self.to.size.height.0)),
+            },
+        };
+        (bounds, 1.0)
+    }
+}
+
 /// The payload of `onInsets`.
 pub fn insets_payload(i: EdgeInsets) -> EventPayload {
     let n = |v: f32| PayloadValue::Number(v as f64);
@@ -527,6 +590,38 @@ mod tests {
             back_target(Some(8), true, |m| m.map(|_| 10)),
             Some(Back::Stack(10))
         );
+    }
+
+    #[test]
+    fn shared_elements_match_tags_and_fade_when_motion_is_reduced() {
+        let box_at = |x, y, w, h| Bounds {
+            origin: crate::Point {
+                x: Points(x),
+                y: Points(y),
+            },
+            size: Size {
+                width: Points(w),
+                height: Points(h),
+            },
+        };
+        let from = box_at(0.0, 0.0, 40.0, 40.0);
+        let to = box_at(100.0, 20.0, 80.0, 80.0);
+        let flights = match_shared_elements(
+            &[("hero", from), ("gone", from)],
+            &[("other", to), ("hero", to)],
+            false,
+        );
+        assert_eq!(flights.len(), 1);
+        assert_eq!(flights[0].tag, "hero");
+        let (mid, opacity) = flights[0].at(0.5);
+        assert_eq!(opacity, 1.0);
+        assert_eq!(mid.origin.x, Points(50.0));
+        assert_eq!(mid.size.width, Points(60.0));
+        let faded = match_shared_elements(&[("hero", from)], &[("hero", to)], true);
+        let (held, opacity) = faded[0].at(0.5);
+        assert_eq!(held, to);
+        assert_eq!(opacity, 0.5);
+        assert!(match_shared_elements(&[("only", from)], &[], false).is_empty());
     }
 
     #[test]

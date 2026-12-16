@@ -64,6 +64,8 @@ pub struct Theme {
     pub(crate) transition: (f32, [f32; 4]),
     /// The design tokens classes name (`None`: none).
     tokens: Option<Arc<ClassTokens>>,
+    /// Custom properties (`--token`) `var()` resolves while parsing lengths.
+    custom: FxHashMap<Box<str>, Box<str>>,
 }
 
 /// The design tokens (`crate::element::Tokens`) by the names classes give them,
@@ -420,6 +422,7 @@ impl Default for Theme {
             ]),
             transition: (150.0, [0.4, 0.0, 0.2, 1.0]),
             tokens: None,
+            custom: FxHashMap::default(),
         }
     }
 }
@@ -703,6 +706,16 @@ impl Theme {
     }
 
     /// Replaces the tokens.
+    /// Sets custom property `--name` (without the dashes).
+    pub fn set_custom(&mut self, name: impl Into<Box<str>>, value: impl Into<Box<str>>) {
+        self.custom.insert(name.into(), value.into());
+    }
+
+    /// The raw text of custom property `name`.
+    pub fn custom(&self, name: &str) -> Option<String> {
+        self.custom.get(name).map(|v| v.to_string())
+    }
+
     pub(crate) fn replace_tokens(&mut self, tokens: Arc<ClassTokens>) {
         self.tokens = Some(tokens);
     }

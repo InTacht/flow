@@ -164,7 +164,14 @@ pub(crate) fn draw_layered(cx: &mut DrawCx<'_>, view: &FlowView, world: Mat4) {
         .as_ref()
         .map_or(&[][..], |e| &e.filters[..]);
     let image = (|| -> windows::core::Result<ID2D1Image> {
-        let mut image = layer::apply_filters(cx.dc, list.cast()?, filters, &lin, false)?;
+        let mut image = layer::apply_filters(
+            cx.dc,
+            list.cast()?,
+            filters,
+            &lin,
+            false,
+            state.anim.blur.map(|p| p.0),
+        )?;
         if let Some(mode) = layer::blend_mode(state.style.blend_mode)
             && cx.backdrop
         {
@@ -235,7 +242,7 @@ pub(crate) fn draw_backdrop(cx: &mut DrawCx<'_>, state: &ViewState) {
     let Some((back, bx, by)) = layer::backdrop(cx, x - o, y - o, bw + 2.0 * o, bh + 2.0 * o) else {
         return;
     };
-    let image = match layer::apply_filters(cx.dc, back, &e.backdrop_filters, &lin, true) {
+    let image = match layer::apply_filters(cx.dc, back, &e.backdrop_filters, &lin, true, None) {
         Ok(image) => image,
         Err(err) => {
             log::debug!("decor: backdrop filter not applied: {err}");

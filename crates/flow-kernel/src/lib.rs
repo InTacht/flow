@@ -117,15 +117,15 @@ pub use text::ApproxPrepared;
 pub use crate::{
     color::{Hsla, Rgba},
     core::{
-        ApplyError, Core, ListBind, ListScrollPosition, MAX_TREE_DEPTH, Measurement,
+        ApplyError, CommitPhases, Core, ListBind, ListScrollPosition, MAX_TREE_DEPTH, Measurement,
         set_part_requester,
     },
     effects::{
         BackdropMaterial, BlendMode, BoxShadow, ClipInset, ColorStop, Cursor, Effects, Filter,
         GlassEffect, Gradient, GradientKind, GradientSize, KeyframeAnimation, Keyframes,
         MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, MacOsBackdropState, Outline,
-        Transition, TransitionProps, WindowsBackdrop, WindowsBackdropMaterial, blur_radius,
-        compose_color_matrices,
+        Transition, TransitionProps, WindowsBackdrop, WindowsBackdropMaterial, animated_blur,
+        blur_radius, compose_color_matrices,
     },
     geometry::{Bounds, Corners, Edges, Point, Points, Size},
     image::ImageData,

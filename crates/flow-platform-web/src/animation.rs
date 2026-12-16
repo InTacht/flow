@@ -31,6 +31,8 @@ enum Slot {
     Transform,
     /// A sticky cell's offset (on the cell).
     Sticky,
+    /// `filter: blur()`.
+    Blur,
 }
 
 /// What was last sent for a slot: a value, or a transform's animated
@@ -99,6 +101,7 @@ fn inline_property(prop: AnimationProp) -> Option<&'static str> {
         AnimationProp::BorderColor => Some("border-color"),
         AnimationProp::Color => Some("color"),
         AnimationProp::Transform(_) => Some("transform"),
+        AnimationProp::Blur => Some("filter"),
         _ => None,
     }
 }
@@ -336,6 +339,7 @@ impl UiAnimation {
                     AnimationProp::BorderColor => (Slot::BorderColor, "border-color"),
                     AnimationProp::Color => (Slot::Color, "color"),
                     AnimationProp::Opacity => (Slot::Opacity, "opacity"),
+                    AnimationProp::Blur => (Slot::Blur, "filter"),
                     AnimationProp::BackgroundColor => (Slot::BackgroundColor, "background-color"),
                     AnimationProp::CanvasArg(k) => {
                         if changed(
@@ -364,6 +368,7 @@ impl UiAnimation {
                 if changed(&mut self.sent, view, slot, Sent::Value(value), all) {
                     let text = match prop {
                         AnimationProp::Opacity => value.number().to_string(),
+                        AnimationProp::Blur => format!("blur({}px)", value.number()),
                         _ => value_css(value),
                     };
                     out.animation(view, css, &text);

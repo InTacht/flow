@@ -80,6 +80,167 @@ pub(crate) fn length(s: &str) -> Option<f32> {
     number(s)
 }
 
+/// A resolved linear length: points, or a fraction of the reference size
+/// (`0.5` is `50%`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum EvalLen {
+    /// Points.
+    Px(f32),
+    /// A fraction (`50%` is `0.5`).
+    Pct(f32),
+}
+
+/// `calc(a + b)`, `calc(a - b)`, `calc(a * k)`, and `var(--token, fallback)`
+/// over `px`, `pt`, `rem`, and `%`. `lookup` reads a custom property's raw
+/// text (without `--`). A cycle, or a missing variable with no fallback,
+/// resolves as the fallback when one is written and otherwise fails.
+/// Mixed `%` and absolute units are rejected: they need a laid-out basis.
+pub(crate) fn eval_length(
+    expr: &str,
+    lookup: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<EvalLen> {
+    let mut stack = Vec::new();
+    eval_length_inner(expr.trim(), lookup, &mut stack, 0)
+}
+
+fn eval_length_inner(
+    expr: &str,
+    lookup: &mut dyn FnMut(&str) -> Option<String>,
+    stack: &mut Vec<String>,
+    depth: u8,
+) -> Option<EvalLen> {
+    if depth > 8 {
+        return None;
+    }
+    let expr = expr.trim();
+    if let Some(inner) = expr.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
+        return eval_calc(inner.trim(), lookup, stack, depth);
+    }
+    if let Some(args) = expr.strip_prefix("var(").and_then(|r| r.strip_suffix(')')) {
+        return eval_var(args, lookup, stack, depth);
+    }
+    if let Some(p) = expr.strip_suffix('%') {
+        return number(p).map(|n| EvalLen::Pct(n / 100.0));
+    }
+    length(expr).map(EvalLen::Px)
+}
+
+fn eval_var(
+    args: &str,
+    lookup: &mut dyn FnMut(&str) -> Option<String>,
+    stack: &mut Vec<String>,
+    depth: u8,
+) -> Option<EvalLen> {
+    let (name, fallback) = split_arg(args);
+    let name = name.trim();
+    let name = name.strip_prefix("--").unwrap_or(name);
+    if name.is_empty() {
+        return None;
+    }
+    if stack.iter().any(|n| n == name) {
+        return fallback.and_then(|f| eval_length_inner(f, lookup, stack, depth + 1));
+    }
+    stack.push(name.to_owned());
+    let found = lookup(name);
+    let resolved = found
+        .as_deref()
+        .and_then(|v| eval_length_inner(v, lookup, stack, depth + 1));
+    stack.pop();
+    resolved.or_else(|| fallback.and_then(|f| eval_length_inner(f, lookup, stack, depth + 1)))
+}
+
+fn eval_calc(
+    inner: &str,
+    lookup: &mut dyn FnMut(&str) -> Option<String>,
+    stack: &mut Vec<String>,
+    depth: u8,
+) -> Option<EvalLen> {
+    let (op, at) = find_linear_op(inner)?;
+    let (left, right) = (inner[..at].trim(), inner[at + op.len_at()..].trim());
+    if op == LinearOp::Mul {
+        let k = number(right).or_else(|| number(left))?;
+        let term = if number(right).is_some() { left } else { right };
+        let base = eval_length_inner(term, lookup, stack, depth + 1)?;
+        return Some(match base {
+            EvalLen::Px(n) => EvalLen::Px(n * k),
+            EvalLen::Pct(n) => EvalLen::Pct(n * k),
+        });
+    }
+    let a = eval_length_inner(left, lookup, stack, depth + 1)?;
+    let b = eval_length_inner(right, lookup, stack, depth + 1)?;
+    match (a, b, op) {
+        (EvalLen::Px(a), EvalLen::Px(b), LinearOp::Add) => Some(EvalLen::Px(a + b)),
+        (EvalLen::Px(a), EvalLen::Px(b), LinearOp::Sub) => Some(EvalLen::Px(a - b)),
+        (EvalLen::Pct(a), EvalLen::Pct(b), LinearOp::Add) => Some(EvalLen::Pct(a + b)),
+        (EvalLen::Pct(a), EvalLen::Pct(b), LinearOp::Sub) => Some(EvalLen::Pct(a - b)),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinearOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+impl LinearOp {
+    fn len_at(self) -> usize {
+        match self {
+            LinearOp::Mul => 1,
+            LinearOp::Add | LinearOp::Sub => 1,
+        }
+    }
+}
+
+/// One `+`, `-`, or `*` outside parentheses. `+` and `-` need the spaces
+/// CSS requires. `*` may sit against its operands (`8px*2`).
+fn find_linear_op(inner: &str) -> Option<(LinearOp, usize)> {
+    let mut depth = 0i32;
+    let bytes = inner.as_bytes();
+    let mut found = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b'+' | b'-' | b'*' if depth == 0 => {
+                let op = match bytes[i] {
+                    b'+' => LinearOp::Add,
+                    b'-' => LinearOp::Sub,
+                    _ => LinearOp::Mul,
+                };
+                let spaced = op == LinearOp::Mul
+                    || (i > 0
+                        && bytes[i - 1].is_ascii_whitespace()
+                        && bytes.get(i + 1).is_some_and(|b| b.is_ascii_whitespace()));
+                if spaced {
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some((op, i));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    found
+}
+
+fn split_arg(args: &str) -> (&str, Option<&str>) {
+    let mut depth = 0i32;
+    for (i, c) in args.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => return (args[..i].trim(), Some(args[i + 1..].trim())),
+            _ => {}
+        }
+    }
+    (args.trim(), None)
+}
+
 /// A length (in points) or a percentage (a fraction).
 pub(crate) fn length_or_percent(s: &str) -> Option<DefiniteLength> {
     match s.trim().strip_suffix('%') {
@@ -1761,5 +1922,48 @@ mod tests {
         assert_eq!(angle("0.25turn"), Some(90.0));
         assert_eq!(words("a rgb(0 0 0) b"), ["a", "rgb(0 0 0)", "b"]);
         assert_eq!(split_top("a(1,2), b", ','), ["a(1,2)", "b"]);
+    }
+
+    #[test]
+    fn linear_calc_and_inherited_vars() {
+        let mut none = |_: &str| None;
+        assert_eq!(
+            eval_length("calc(8px + 4px)", &mut none),
+            Some(EvalLen::Px(12.0))
+        );
+        assert_eq!(
+            eval_length("calc(1rem - 4px)", &mut none),
+            Some(EvalLen::Px(12.0))
+        );
+        assert_eq!(
+            eval_length("calc(10px * 2)", &mut none),
+            Some(EvalLen::Px(20.0))
+        );
+        assert_eq!(
+            eval_length("calc(50% + 10%)", &mut none),
+            Some(EvalLen::Pct(0.6))
+        );
+        assert_eq!(
+            eval_length("var(--space, 4px)", &mut none),
+            Some(EvalLen::Px(4.0))
+        );
+        let mut parent: std::collections::HashMap<String, String> =
+            [("space".into(), "12px".into())].into();
+        assert_eq!(
+            eval_length("var(--space, 4px)", &mut |name| parent.get(name).cloned()),
+            Some(EvalLen::Px(12.0))
+        );
+        parent.insert("a".into(), "var(--b)".into());
+        parent.insert("b".into(), "var(--a, 3px)".into());
+        let mut lookup = |name: &str| parent.get(name).cloned();
+        assert_eq!(
+            eval_length("var(--a, 9px)", &mut lookup),
+            Some(EvalLen::Px(3.0))
+        );
+        assert_eq!(
+            eval_length("calc(var(--space) + 4px)", &mut lookup),
+            Some(EvalLen::Px(16.0))
+        );
+        assert!(eval_length("calc(10px + 10%)", &mut none).is_none());
     }
 }

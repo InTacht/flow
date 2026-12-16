@@ -299,3 +299,13 @@ impl Corners<AbsoluteLength> {
         self.map(|l| l.to_points(rem_size))
     }
 }
+
+/// Points from a linear `calc()` or `var()` that resolves to an absolute
+/// length (`px`, `pt`, `rem`). Percentages and failed expressions are
+/// `None`: they need a reference size or a custom-property scope.
+pub(crate) fn points_from_calc(expr: &str) -> Option<Points> {
+    match crate::css::eval_length(expr, &mut |_| None)? {
+        crate::css::EvalLen::Px(n) => Some(Points(n)),
+        crate::css::EvalLen::Pct(_) => None,
+    }
+}

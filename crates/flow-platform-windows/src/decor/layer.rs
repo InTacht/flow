@@ -384,6 +384,7 @@ pub(crate) fn apply_filters(
     filters: &[Filter],
     lin: &Linear,
     hard: bool,
+    animated_blur: Option<f32>,
 ) -> Result<ID2D1Image> {
     let mut image = input;
     let mut i = 0;
@@ -403,8 +404,11 @@ pub(crate) fn apply_filters(
             continue;
         }
         match filters[i] {
-            Filter::Blur(r) if r.0 > 0.0 => {
-                image = blur(dc, &image, r.0 * length_scale(lin), hard)?;
+            Filter::Blur(r) => {
+                let radius = animated_blur.unwrap_or(r.0);
+                if radius > 0.0 {
+                    image = blur(dc, &image, radius * length_scale(lin), hard)?;
+                }
             }
             Filter::DropShadow {
                 offset_x,

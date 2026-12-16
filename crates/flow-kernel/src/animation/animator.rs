@@ -28,6 +28,8 @@ pub struct AnimValues {
     pub border_color: Option<Color>,
     /// Animated text color (a text view's runs, an input's text).
     pub color: Option<Color>,
+    /// Animated `filter: blur()` radius.
+    pub blur: Option<Points>,
 }
 
 #[derive(Default, Clone)]
@@ -310,6 +312,7 @@ impl Animator {
                     AnimationProp::BackgroundColor => values.background = Some(color(value)),
                     AnimationProp::BorderColor => values.border_color = Some(color(value)),
                     AnimationProp::Color => values.color = Some(color(value)),
+                    AnimationProp::Blur => values.blur = Some(Points(value.number())),
                     AnimationProp::Transform(i) => {
                         if let Some(t) = values.transform.get_mut(i as usize) {
                             *t = Some(value.number());

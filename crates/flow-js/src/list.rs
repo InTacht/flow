@@ -941,7 +941,8 @@ unsafe extern "C" fn empty_run(
 }
 
 /// Answers the core's request for rows: `(slot, item index)` pairs. `None`
-/// when `list` is not one of these lists.
+/// when `list` is not one of these lists. A scroll asks only for the rows
+/// entering the window; rows that left are dropped, not walked.
 pub(crate) fn bind(
     cx: *mut JsContext,
     list: NodeId,

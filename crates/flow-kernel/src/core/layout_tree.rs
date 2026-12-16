@@ -150,6 +150,8 @@ pub(crate) struct LayoutTree<C> {
     /// The styles set last, newest last: what a node styled like one of
     /// them shares ([`LayoutTree::share`]).
     shared: Vec<Rc<Style>>,
+    /// Hits of [`CacheTree::cache_get`] since this tree was created.
+    cache_hits: std::cell::Cell<u64>,
 }
 
 /// How many recent styles [`LayoutTree::share`] looks among.
@@ -167,7 +169,12 @@ impl<C> LayoutTree<C> {
             grid: None,
             plain: Style::DEFAULT,
             shared: Vec::with_capacity(SHARED),
+            cache_hits: std::cell::Cell::new(0),
         }
+    }
+
+    pub(crate) fn cache_hits(&self) -> u64 {
+        self.cache_hits.get()
     }
 
     /// `style`, shared with the nodes styled alike among the last styles
@@ -534,15 +541,26 @@ impl<C> LayoutTree<C> {
         };
         let fixed = |d: taffy::Dimension| d.into_raw().tag() == taffy::CompactLength::LENGTH_TAG;
         let (style, parent) = (&n.style, &self.nodes[key(parent)].style);
+        let definite = n.last.is_some()
+            && style.display != Display::None
+            && fixed(style.size.width)
+            && fixed(style.size.height);
         // Placed out of flow at a size of fixed points: its parent takes
         // nothing from its content, whatever its parent's layout (the
         // cells of a table, rows of a list placed by their offsets).
-        if n.last.is_some()
-            && style.position == taffy::Position::Absolute
-            && style.display != Display::None
-            && fixed(style.size.width)
-            && fixed(style.size.height)
-        {
+        if definite && style.position == taffy::Position::Absolute {
+            return true;
+        }
+        // A definite scroll, clip, or hidden box: a dirty child stops here.
+        // The box already has both sizes, so its parent does not depend on
+        // what overflows inside.
+        let stops = |o: taffy::Overflow| {
+            matches!(
+                o,
+                taffy::Overflow::Scroll | taffy::Overflow::Clip | taffy::Overflow::Hidden
+            )
+        };
+        if definite && (stops(style.overflow.x) || stops(style.overflow.y)) {
             return true;
         }
         let baseline = |a: taffy::AlignItems| a.keyword() == taffy::AlignItemsKeyword::Baseline;
@@ -1132,7 +1150,13 @@ where
     M: FnMut(LayoutInput, NodeId, Option<&mut C>, &Style, Aligned) -> LayoutOutput,
 {
     fn cache_get(&self, node: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.tree.nodes[key(node)].cache.get(input)
+        let hit = self.tree.nodes[key(node)].cache.get(input);
+        if hit.is_some() {
+            self.tree
+                .cache_hits
+                .set(self.tree.cache_hits.get().saturating_add(1));
+        }
+        hit
     }
 
     fn cache_store(&mut self, node: NodeId, input: &LayoutInput, output: LayoutOutput) {

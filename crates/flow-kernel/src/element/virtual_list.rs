@@ -1,6 +1,7 @@
 //! Lists of a component's own rows ([`virtual_list`]): virtualized and
 //! recycled like `List`, the rows rendered in Rust. The core binds the
-//! cells itself (no JS), within the commit that needs them. The layout
+//! cells itself (no JS), within the commit that needs them, and a scroll
+//! rebinds only the rows that entered or left the window. The layout
 //! methods both kinds of list share are [`ListLayout`], how they scroll
 //! [`super::Scrollable`].
 

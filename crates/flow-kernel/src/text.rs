@@ -1937,6 +1937,8 @@ pub(crate) struct MeasureCache {
     /// The commit of a burst of resizes under way (`Core::set_resizing`):
     /// text it did not find near the screen is not measured.
     pub(crate) resizing: Option<u32>,
+    /// Measurements served from this cache.
+    pub(crate) hits: u64,
 }
 
 impl Default for MeasureCache {
@@ -1947,6 +1949,7 @@ impl Default for MeasureCache {
             pixel_ratio: 1.0,
             cell: None,
             resizing: None,
+            hits: 0,
         }
     }
 }
@@ -2018,9 +2021,11 @@ impl MeasureCache {
     ) -> Option<Size<Points>> {
         let key = Self::key(layout_hash, max_width);
         if let Some(&size) = self.current.get(&key) {
+            self.hits = self.hits.saturating_add(1);
             return Some(size);
         }
         let size = self.previous.remove(&key)?;
+        self.hits = self.hits.saturating_add(1);
         self.insert_key(key, size);
         Some(size)
     }

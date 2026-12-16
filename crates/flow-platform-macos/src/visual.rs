@@ -458,12 +458,15 @@ fn set_glass_style(view: &NSView, style: GlassEffect) {
     // NSGlassEffectViewStyle: regular, clear.
     let raw: isize = match style {
         GlassEffect::None => return,
-        GlassEffect::Regular => 0,
-        GlassEffect::Clear => 1,
+        GlassEffect::Regular | GlassEffect::RegularInteractive => 0,
+        GlassEffect::Clear | GlassEffect::ClearInteractive => 1,
     };
     // SAFETY: NSGlassEffectView's `setStyle:`, an NSInteger style, on the
     // main thread (`backdrop_kind` only chose glass where the class is).
     let _: () = unsafe { msg_send![view, setStyle: raw] };
+    if style.interactive() && view.respondsToSelector(objc2::sel!(setInteractive:)) {
+        let _: () = unsafe { msg_send![view, setInteractive: true] };
+    }
 }
 
 /// Sets a glass view's tint, or clears it (`None`) where the class has the

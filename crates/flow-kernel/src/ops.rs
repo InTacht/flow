@@ -3936,6 +3936,13 @@ pub enum Prop {
     /// `testID`: an identifier for UI tests.
     #[prop(js = "testID")]
     TestId(Option<Arc<str>>),
+    /// `sharedElement`: the tag matched across a navigation transition.
+    #[prop(js = "sharedElement")]
+    SharedElement(Option<Arc<str>>),
+    /// `sharedTransition`: how long the matched flight takes, in
+    /// milliseconds. `None` uses the screen transition's duration.
+    #[prop(js = "sharedTransition")]
+    SharedTransition(Option<f32>),
     /// `copyText`: what a copy of the text around the view gives in its
     /// place, when the view (or image) is inside a text (an inline
     /// formula's source, an emoji image's character): selecting across it

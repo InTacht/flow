@@ -922,7 +922,16 @@ impl UpdaterOverNetwork {
             assets,
             config: bundle.updater_config.clone(),
             running: bundle.package.clone(),
-            grant_ceiling: updates::host_grant_ceiling(bundle, config_ceiling),
+            grant_ceiling: {
+                #[cfg(feature = "js-core")]
+                {
+                    updates::host_grant_ceiling(bundle, config_ceiling)
+                }
+                #[cfg(not(feature = "js-core"))]
+                {
+                    config_ceiling
+                }
+            },
         }))
     }
 }
@@ -4102,11 +4111,17 @@ impl<M: TextEngine> State<M> {
         if self.trace && (op_count > 0 || merged.is_some()) {
             log::info!(
                 target: "flow::perf",
-                "commit: {op_count} ops, {}µs (list js {}µs), {} mount items, {} nodes",
+                "commit: {op_count} ops, {}µs (list js {}µs), {} mount items, {} nodes, reactive {}µs, style {}µs, layout {}µs, diff {}µs, layout hits {}, text hits {}",
                 start.elapsed().as_micros(),
                 js.as_micros(),
                 merged.as_ref().map_or(0, |b| b.items.len()),
                 self.core.node_count(),
+                self.core.commit_phases().reactive_eval_us,
+                self.core.commit_phases().style_resolve_us,
+                self.core.commit_phases().layout_us,
+                self.core.commit_phases().diff_mount_us,
+                self.core.commit_phases().layout_cache_hits,
+                self.core.commit_phases().text_cache_hits,
             );
         }
         merged

@@ -174,13 +174,17 @@ fn glass_effect(style: GlassEffect) -> Option<Retained<UIVisualEffect>> {
     let raw: isize = match style {
         GlassEffect::None => return None,
         // UIGlassEffectStyle, whose cases are regular and clear.
-        GlassEffect::Regular => 0,
-        GlassEffect::Clear => 1,
+        GlassEffect::Regular | GlassEffect::RegularInteractive => 0,
+        GlassEffect::Clear | GlassEffect::ClearInteractive => 1,
     };
     let class = AnyClass::get(c"UIGlassEffect")?;
     // SAFETY: UIGlassEffect's documented factory, on the class just found,
     // which answers a UIVisualEffect. The caller holds a MainThreadMarker.
-    unsafe { Some(msg_send![class, effectWithStyle: raw]) }
+    let effect: Retained<UIVisualEffect> = unsafe { msg_send![class, effectWithStyle: raw] };
+    if style.interactive() {
+        let _: () = unsafe { msg_send![&*effect, setInteractive: true] };
+    }
+    Some(effect)
 }
 
 /// Sets a glass `effect`'s tint, or clears it (`None`: the system's own),

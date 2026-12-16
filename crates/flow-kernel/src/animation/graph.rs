@@ -1949,6 +1949,15 @@ mod tests {
     const CLAMP: (Extrapolate, Extrapolate) = (Extrapolate::Clamp, Extrapolate::Clamp);
 
     #[test]
+    fn blur_radius_interpolates_as_a_number() {
+        let out = Output::Numbers(vec![0.0, 12.0]);
+        assert_eq!(
+            interpolate(0.5, &[0.0, 1.0], &out, CLAMP, Easing::Linear),
+            AnimationValue::Number(6.0)
+        );
+    }
+
+    #[test]
     fn interpolation_and_extrapolation() {
         let out = Output::Numbers(vec![0.0, 10.0, 0.0]);
         let r = [0.0, 1.0, 2.0];

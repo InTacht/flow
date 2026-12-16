@@ -24,6 +24,8 @@ mod shapes;
 mod taffy;
 mod units;
 
+#[allow(unused_imports)]
+pub(crate) use length::points_from_calc;
 pub use length::{AbsoluteLength, DefiniteLength, Length, auto, relative};
 pub use shapes::{Along, Axis, Bounds, Corners, Edges, Point, Size, bounds, point, size};
 pub use units::{

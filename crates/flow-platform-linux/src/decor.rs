@@ -984,9 +984,12 @@ pub(crate) fn push_filters(snapshot: &gtk::Snapshot, state: &ViewState) -> usize
         match f[end - 1] {
             // CSS's blur length is the Gaussian's deviation, GSK's radius
             // twice that.
-            Filter::Blur(r) if r.0 > 0.0 => {
-                snapshot.push_blur(r.0 as f64 * 2.0);
-                pushes += 1;
+            Filter::Blur(r) => {
+                let radius = state.anim.blur.map(|p| p.0).unwrap_or(r.0);
+                if radius > 0.0 {
+                    snapshot.push_blur(radius as f64 * 2.0);
+                    pushes += 1;
+                }
             }
             Filter::DropShadow {
                 offset_x,

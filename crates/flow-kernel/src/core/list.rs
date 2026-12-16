@@ -415,6 +415,11 @@ pub(super) struct ListState {
     /// The items changed (a splice, a new count) since the core last
     /// hid the cells without an item: the rows those show may be gone.
     pub(super) items_changed: bool,
+    /// The index range bound on the last pure scroll (`None` after a
+    /// splice, sticky row, or kept cell).
+    window_range: Option<(u32, u32)>,
+    /// Slots unbound or bound by the last [`Self::update_window`].
+    slots_touched: u32,
     /// Binds of overscan cells wait for the engine's budget
     /// ([`Self::take_paced`]); the rest bind with the window.
     pub(super) paced: bool,
@@ -503,6 +508,8 @@ impl ListState {
             pending: Vec::new(),
             moved: Vec::new(),
             items_changed: false,
+            window_range: None,
+            slots_touched: 0,
             paced: false,
             lead: 0.0,
             splice_anchor: 0.0,
@@ -1965,6 +1972,8 @@ impl ListState {
         // the cell shows the same item) before anything else binds.
         binds.append(&mut self.moved);
         if self.count == 0 || self.viewport <= 0.0 {
+            self.window_range = None;
+            self.slots_touched = self.slots.len() as u32;
             for slot in 0..self.slots.len() {
                 self.unbind(slot as u32);
             }
@@ -1989,11 +1998,41 @@ impl ListState {
                 || kept.contains(&i)
         };
 
-        for slot in 0..self.slots.len() as u32 {
-            if let Some(i) = self.slots[slot as usize].index
-                && !wanted(i)
-            {
-                self.unbind(slot);
+        let pure = sticky.is_none() && before.is_none() && kept.is_empty();
+        let prev = self.window_range;
+        let incremental = pure && !self.items_changed && prev.is_some() && range.is_some();
+        if incremental {
+            let (pf, pl) = prev.unwrap();
+            let (f, l) = range.unwrap();
+            self.slots_touched = 0;
+            let mut leave = Vec::new();
+            if f > pf {
+                let end = f.min(pl.saturating_add(1));
+                if pf < end {
+                    leave.extend(pf..end);
+                }
+            }
+            if l < pl {
+                let start = l.saturating_add(1).max(pf);
+                if start <= pl {
+                    leave.extend(start..=pl);
+                }
+            }
+            for i in leave {
+                if let Some(&slot) = self.by_index.get(&i) {
+                    self.unbind(slot);
+                    self.slots_touched += 1;
+                }
+            }
+        } else {
+            self.slots_touched = 0;
+            for slot in 0..self.slots.len() as u32 {
+                if let Some(i) = self.slots[slot as usize].index
+                    && !wanted(i)
+                {
+                    self.unbind(slot);
+                    self.slots_touched += 1;
+                }
             }
         }
         // First the items whose own cell is free and still shows them (the
@@ -2053,17 +2092,52 @@ impl ListState {
             &[true, false]
         };
         for &own in passes {
-            if let Some((first, last)) = range {
+            if incremental {
+                let (pf, pl) = prev.unwrap();
+                let (f, l) = range.unwrap();
+                let mut enter = Vec::new();
+                if f < pf {
+                    let end = pf.saturating_sub(1).min(l);
+                    if f <= end {
+                        enter.extend(f..=end);
+                    }
+                }
+                if l > pl {
+                    let start = pl.saturating_add(1).max(f);
+                    if start <= l {
+                        enter.extend(start..=l);
+                    }
+                }
+                let before_binds = self.slots_touched;
+                for i in enter {
+                    let had = self.by_index.contains_key(&i);
+                    bind(self, i, own);
+                    if !had && self.by_index.contains_key(&i) {
+                        self.slots_touched += 1;
+                    }
+                }
+                let _ = before_binds;
+            } else if let Some((first, last)) = range {
                 for i in first..=last {
                     bind(self, i, own);
                 }
             }
-            for s in [before, sticky].into_iter().flatten() {
-                bind(self, s, own);
+            if !incremental {
+                for s in [before, sticky].into_iter().flatten() {
+                    bind(self, s, own);
+                }
+                for &i in kept.iter().filter(|&&i| i < count) {
+                    bind(self, i, own);
+                }
             }
-            for &i in kept.iter().filter(|&&i| i < count) {
-                bind(self, i, own);
-            }
+        }
+        self.window_range = if pure { range } else { None };
+        if !incremental {
+            self.slots_touched = self.slots_touched.saturating_add(
+                range
+                    .map(|(first, last)| last.saturating_sub(first).saturating_add(1))
+                    .unwrap_or(0),
+            );
         }
         let (start, end) = self.urgent_span(at);
         let new = binds.len();
@@ -3595,6 +3669,25 @@ mod tests {
         l.offset = 1200.0;
         bind_all(&mut l, &mut binds);
         assert!(!binds.is_empty());
+    }
+
+    #[test]
+    fn a_scroll_touches_only_the_rows_entering_and_leaving() {
+        let mut l = list(1000, 50.0, 200.0);
+        let mut binds = Vec::new();
+        bind_all(&mut l, &mut binds);
+        let first = l.slots_touched;
+        assert!(first > 4, "the first window binds its rows: {first}");
+        l.items_changed = false;
+        l.offset += 50.0;
+        bind_all(&mut l, &mut binds);
+        assert!(l.slots_touched > 0, "the step moves a row");
+        assert!(
+            l.slots_touched < first,
+            "a one-row scroll stays off the other {} items: touched {}",
+            l.count,
+            l.slots_touched
+        );
     }
 
     #[test]

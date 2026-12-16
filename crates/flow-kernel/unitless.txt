@@ -2,6 +2,11 @@
 # docs/dev/geometry.md): one item path per line, then the reason.
 
 animation::animator::AnimValues.opacity                          # an opacity factor
+navigation::SharedFlight.opacity                                 # a cross-fade factor
+navigation::SharedFlight::at ->                                  # a cross-fade factor
+navigation::SharedFlight::at(t)                                  # transition progress, 0 to 1
+ops::Prop::SharedTransition.0                                    # time (milliseconds, as JS gives it)
+props::ViewProps.shared_transition_ms                            # time (milliseconds, as JS gives it)
 animation::animator::AnimValues.transform                        # transform operands (any of their kinds' units)
 animation::animator::Animator::pan_values ->                     # a generic animated value (any prop: opacity, a color channel, a length)
 animation::animator::Animator::deadline ->                       # time

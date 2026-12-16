@@ -45,6 +45,7 @@ fn styled_with(
         states,
         position: 0,
         group: &group,
+        containers: &[],
     };
     list.apply(&context, &theme, &mut style, &mut props, |_| {});
     // As the core does: the style's node props.
@@ -121,6 +122,7 @@ fn physical_classes_keep_their_sides_right_to_left() {
             states: 0,
             position: 0,
             group: &group,
+            containers: &[],
         };
         let mut style = Style::default();
         list.apply(&cx, &theme, &mut style, &mut ClassProps::default(), |_| {});
@@ -208,6 +210,7 @@ fn widths_without_a_color_are_current_color() {
             states: 0,
             position: 0,
             group: &group,
+            containers: &[],
         };
         let mut style = Style::default();
         list.apply_with(
@@ -465,6 +468,7 @@ fn number_tokens_take_the_value_type_of_their_utility() {
         states: state::PRESSED,
         position: 0,
         group: &group,
+        containers: &[],
     };
     list.apply(
         &context,
@@ -511,6 +515,7 @@ fn tailwind_colors_win_over_tokens_and_tokens_come_from_the_theme() {
             states: 0,
             position: 0,
             group: &group,
+            containers: &[],
         };
         list.apply(
             &context,
@@ -1446,6 +1451,7 @@ fn styled_data(classes: &str, own: &[&str], group: &[&str], states: u16) -> Styl
         states,
         position: 0,
         group: &groups,
+        containers: &[],
     };
     list.apply_with(
         &context,
@@ -1689,6 +1695,7 @@ fn groups() {
         states: 0,
         position: 0,
         group: &group,
+        containers: &[],
     };
     child.apply(&context, &theme, &mut style, &mut props, |_| {});
     assert_eq!(style.view.opacity, 0.5);
@@ -1868,6 +1875,7 @@ fn styled_in(theme: &Theme, classes: &str) -> Style {
         states: 0,
         position: 0,
         group: &group,
+        containers: &[],
     };
     list.apply(
         &context,
@@ -1952,6 +1960,7 @@ fn arbitrary_lengths_require_css_units_and_use_the_configured_rem() {
             states: 0,
             position: 0,
             group: &group,
+            containers: &[],
         };
         let mut s = Style::default();
         list.apply(&cx, &theme, &mut s, &mut ClassProps::default(), |_| {});
@@ -1991,6 +2000,7 @@ fn configured_rem_reaches_composite_css_values() {
         states: 0,
         position: 0,
         group: &group,
+        containers: &[],
     };
     list.apply(
         &context,
@@ -2101,6 +2111,7 @@ fn variants_sort_as_tailwind_sorts_them() {
             states: 0,
             position: 0,
             group: &g,
+            containers: &[],
         },
         &themed(),
         &mut style,
@@ -2421,5 +2432,53 @@ mod text_color_opacity {
         let s = styled("text-lg/7");
         assert_eq!(s.text.font_size, Some(px(18.0)));
         assert_eq!(s.text.line_height, Some(px(28.0)));
+    }
+
+    #[test]
+    fn container_queries_follow_the_ancestor_width() {
+        let theme = Theme::default();
+        let list = parse(
+            &theme,
+            "@container @md:w-[10px] @min-[320px]:h-[8px] @max-[600px]:opacity-50 @container/card @lg/card:w-[4px]",
+        );
+        assert!(list.unknown().is_empty(), "{:?}", list.unknown());
+        assert_eq!(list.container_name().as_deref(), Some(""));
+        let narrow = [(None, px(100.0))];
+        let wide = [(None, px(500.0))];
+        let named = [(Some("card"), px(600.0))];
+        let apply = |containers: &[(Option<&str>, crate::geometry::Points)]| {
+            let group = |_: &str| 0u16;
+            let cx = Context {
+                env: ClassEnvironment::default(),
+                window: crate::geometry::size_pt(390.0, 844.0),
+                rtl: false,
+                states: 0,
+                position: 0,
+                group: &group,
+                containers,
+            };
+            let mut style = Style::default();
+            let mut props = ClassProps::default();
+            list.apply(&cx, &theme, &mut style, &mut props, |_| {});
+            style
+        };
+        assert_eq!(
+            apply(&narrow).layout.size.width,
+            taffy::style::Dimension::auto()
+        );
+        assert_eq!(
+            apply(&wide).layout.size.width,
+            taffy::style::Dimension::length(10.0)
+        );
+        assert_eq!(
+            apply(&wide).layout.size.height,
+            taffy::style::Dimension::length(8.0)
+        );
+        assert_eq!(apply(&[(None, px(100.0))]).view.opacity, 0.5);
+        assert_ne!(apply(&[(None, px(700.0))]).view.opacity, 0.5);
+        assert_eq!(
+            apply(&named).layout.size.width,
+            taffy::style::Dimension::length(4.0)
+        );
     }
 }

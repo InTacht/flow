@@ -933,6 +933,14 @@ fn length_value(theme: &Theme, v: &str, neg: bool, auto: bool) -> Option<Length>
         v => {
             let a = arbitrary(v)?;
             let a = arbitrary_hinted(&a, "length").unwrap_or(&a).to_string();
+            if a.contains("var(") || a.contains("calc(") {
+                let resolved = css::eval_length(&a, &mut |name| theme.custom(name));
+                match resolved {
+                    Some(css::EvalLen::Px(n)) => return Some(px(sign * n).into()),
+                    Some(css::EvalLen::Pct(f)) => return Some(percentage(sign * f).into()),
+                    None => {}
+                }
+            }
             let length = if let Some(percent) = a.strip_suffix('%') {
                 crate::geometry::percentage(css::number(percent)? / 100.0).into()
             } else {

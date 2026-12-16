@@ -43,6 +43,18 @@ pub struct CommitStat {
     pub ops: u32,
     /// Mount items in the commit.
     pub mounts: u32,
+    /// [`flow_kernel::CommitPhases::reactive_eval_us`].
+    pub reactive_eval_us: u64,
+    /// [`flow_kernel::CommitPhases::style_resolve_us`].
+    pub style_resolve_us: u64,
+    /// [`flow_kernel::CommitPhases::layout_us`].
+    pub layout_us: u64,
+    /// [`flow_kernel::CommitPhases::diff_mount_us`].
+    pub diff_mount_us: u64,
+    /// [`flow_kernel::CommitPhases::layout_cache_hits`].
+    pub layout_cache_hits: u64,
+    /// [`flow_kernel::CommitPhases::text_cache_hits`].
+    pub text_cache_hits: u64,
 }
 
 /// A raster of the current tree, one pixel per point.
@@ -280,6 +292,12 @@ impl InspectSession {
             ms,
             ops: 1,
             mounts: 1,
+            reactive_eval_us: 0,
+            style_resolve_us: 0,
+            layout_us: 0,
+            diff_mount_us: 0,
+            layout_cache_hits: 0,
+            text_cache_hits: 0,
         });
         if ms > STALL_MS {
             self.stalls.push(Stall {
@@ -320,7 +338,17 @@ impl InspectSession {
     }
 
     fn record_stall_parts(&mut self, ms: f64, ops: u32, mounts: u32, detail: &str) {
-        self.commits.push(CommitStat { ms, ops, mounts });
+        self.commits.push(CommitStat {
+            ms,
+            ops,
+            mounts,
+            reactive_eval_us: 0,
+            style_resolve_us: 0,
+            layout_us: 0,
+            diff_mount_us: 0,
+            layout_cache_hits: 0,
+            text_cache_hits: 0,
+        });
         if ms > STALL_MS {
             self.stalls.push(Stall {
                 ms,
@@ -378,6 +406,36 @@ pub struct PerfReport {
     pub commits: Vec<CommitStat>,
     /// Sum of commit op counts.
     pub mount_ops: u64,
+}
+
+impl PerfReport {
+    /// JSON for `flow test --trace` and the inspect `perf` op.
+    pub fn json(&self) -> String {
+        let commits: Vec<String> = self
+            .commits
+            .iter()
+            .map(|c| {
+                format!(
+                    "{{\"ms\":{},\"ops\":{},\"mounts\":{},\"reactiveEvalUs\":{},\"styleResolveUs\":{},\"layoutUs\":{},\"diffMountUs\":{},\"layoutCacheHits\":{},\"textCacheHits\":{}}}",
+                    c.ms,
+                    c.ops,
+                    c.mounts,
+                    c.reactive_eval_us,
+                    c.style_resolve_us,
+                    c.layout_us,
+                    c.diff_mount_us,
+                    c.layout_cache_hits,
+                    c.text_cache_hits
+                )
+            })
+            .collect();
+        format!(
+            "{{\"commits\":[{}],\"mountOps\":{},\"commitCount\":{}}}",
+            commits.join(","),
+            self.mount_ops,
+            self.commits.len()
+        )
+    }
 }
 
 /// Opens the TSX entry `entry` for inspect.
@@ -555,5 +613,27 @@ mod tests {
         let frames = app.filmstrip(40, 20).unwrap();
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0].width, frames[1].width);
+    }
+
+    #[test]
+    fn perf_json_names_phase_counters() {
+        let report = PerfReport {
+            commits: vec![CommitStat {
+                ms: 1.5,
+                ops: 2,
+                mounts: 3,
+                reactive_eval_us: 4,
+                style_resolve_us: 5,
+                layout_us: 6,
+                diff_mount_us: 7,
+                layout_cache_hits: 8,
+                text_cache_hits: 9,
+            }],
+            mount_ops: 2,
+        };
+        let json = report.json();
+        assert!(json.contains("\"reactiveEvalUs\":4"));
+        assert!(json.contains("\"textCacheHits\":9"));
+        assert!(json.contains("\"commitCount\":1"));
     }
 }

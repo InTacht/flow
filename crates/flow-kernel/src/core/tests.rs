@@ -5231,6 +5231,44 @@ fn animation_ops_and_bindings_are_forwarded_in_order() {
 }
 
 #[test]
+fn a_blur_binding_is_mounted() {
+    let mut c = core();
+    let mut s = Style::default();
+    s.animated.push((AnimationProp::Blur, 7));
+    apply(
+        &mut c,
+        vec![
+            Op::Animation(AnimationOp::CreateValue {
+                node: 7,
+                value: 0.0,
+            }),
+            Op::Create {
+                id: 2,
+                tag: Tag::View,
+            },
+            Op::SetStyle {
+                id: 2,
+                style: Box::new(s),
+                patch: StylePatch::default(),
+            },
+            Op::Insert {
+                parent: ROOT_ID,
+                child: 2,
+                before: None,
+            },
+        ],
+    );
+    let batch = c.commit().unwrap();
+    let bound = batch.items.iter().any(|i| match i {
+        MountItem::AnimationBindings { id: 2, bindings } => bindings
+            .iter()
+            .any(|(prop, _)| *prop == AnimationProp::Blur),
+        _ => false,
+    });
+    assert!(bound, "blur is a mounted animation binding");
+}
+
+#[test]
 fn leaf_styles_are_resolved() {
     let mut c = core();
     apply(
@@ -41282,6 +41320,110 @@ fn a_relayout_boundary_that_overflows_more_lays_its_parent_out_again() {
         _ => None,
     });
     assert_eq!(content, Some(500.0));
+}
+
+#[test]
+fn a_definite_scroll_stops_a_child_from_relaying_its_parent() {
+    let mut c = core();
+    apply(
+        &mut c,
+        vec![
+            Op::Create {
+                id: 2,
+                tag: Tag::View,
+            },
+            style_op(
+                2,
+                &[
+                    ("width", StyleValue::Number(120.0)),
+                    ("height", StyleValue::Number(80.0)),
+                ],
+            ),
+            Op::Create {
+                id: 3,
+                tag: Tag::Scroll,
+            },
+            style_op(
+                3,
+                &[
+                    ("width", StyleValue::Number(100.0)),
+                    ("height", StyleValue::Number(40.0)),
+                ],
+            ),
+            Op::Create {
+                id: 4,
+                tag: Tag::View,
+            },
+            style_op(4, &[("height", StyleValue::Number(20.0))]),
+            Op::Insert {
+                parent: 3,
+                child: 4,
+                before: None,
+            },
+            Op::Insert {
+                parent: 2,
+                child: 3,
+                before: None,
+            },
+            Op::Insert {
+                parent: ROOT_ID,
+                child: 2,
+                before: None,
+            },
+        ],
+    );
+    c.commit();
+    apply(
+        &mut c,
+        vec![style_op(4, &[("height", StyleValue::Number(400.0))])],
+    );
+    let batch = c.commit().unwrap();
+    assert_eq!(frame_of(&batch, 4).unwrap().size.height, px(400.0));
+    assert!(
+        frame_of(&batch, 2).is_none(),
+        "the definite scroll keeps its parent"
+    );
+}
+
+#[test]
+fn commit_phases_are_nonzero_and_monotonic() {
+    let mut c = core();
+    let before = c.commit_phases();
+    apply(
+        &mut c,
+        vec![
+            Op::Create {
+                id: 2,
+                tag: Tag::View,
+            },
+            style_op(
+                2,
+                &[
+                    ("width", StyleValue::Number(40.0)),
+                    ("height", StyleValue::Number(20.0)),
+                ],
+            ),
+            Op::Insert {
+                parent: ROOT_ID,
+                child: 2,
+                before: None,
+            },
+        ],
+    );
+    c.commit();
+    let mid = c.commit_phases();
+    assert!(mid.reactive_eval_us > before.reactive_eval_us);
+    assert!(mid.style_resolve_us >= 1);
+    assert!(mid.layout_us >= 1);
+    assert!(mid.diff_mount_us >= 1);
+    c.commit();
+    let later = c.commit_phases();
+    assert!(later.reactive_eval_us >= mid.reactive_eval_us);
+    assert!(later.style_resolve_us >= mid.style_resolve_us);
+    assert!(later.layout_us >= mid.layout_us);
+    assert!(later.diff_mount_us >= mid.diff_mount_us);
+    assert!(later.layout_cache_hits >= mid.layout_cache_hits);
+    assert!(later.text_cache_hits >= mid.text_cache_hits);
 }
 
 #[test]

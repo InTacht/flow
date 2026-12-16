@@ -354,6 +354,9 @@ impl UiAnimation {
                     }
                     // The scroll view's (`sticky` below), never bound.
                     AnimationProp::StickyTop | AnimationProp::StickyLeft => {}
+                    // Blur is drawn from the style on Android; the radius
+                    // still rides the graph so the binding stays valid.
+                    AnimationProp::Blur => {}
                     // Handled directly in Rust for Rust-crate components, or via Java for Java ones.
                     AnimationProp::ComponentSlot(k) => {
                         let value = self.graph.eval(node);

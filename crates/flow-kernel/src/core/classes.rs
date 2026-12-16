@@ -1013,6 +1013,11 @@ impl<M: TextEngine> Core<M> {
     /// The style of `key`'s `part`: its classes, then its inline style, as
     /// they resolve now; `None` when the part has neither.
     pub(super) fn part_resolved(&self, key: Key, part: Part) -> Option<Style> {
+        let held = self.ancestor_containers(key);
+        let containers: Vec<_> = held
+            .iter()
+            .map(|(name, width)| (name.as_deref(), crate::geometry::Points(*width)))
+            .collect();
         let node = &self.nodes[key as usize];
         let parts = node.parts.as_deref()?;
         let classes = parts.classes.iter().find(|(p, _)| *p == part).map(|c| &c.1);
@@ -1041,6 +1046,7 @@ impl<M: TextEngine> Core<M> {
                     states: 0,
                     position: 0,
                     group: &group,
+                    containers: &containers,
                 };
                 let mut props = ClassProps::default();
                 classes.apply(&cx, self.tailwind.theme(), &mut style, &mut props, apply);
@@ -1105,6 +1111,22 @@ impl<M: TextEngine> Core<M> {
         self.set_class_list(key, classes);
     }
 
+    fn ancestor_containers(&self, key: Key) -> Vec<(Option<Box<str>>, f32)> {
+        let mut out = Vec::new();
+        let mut parent = self.nodes[key as usize].parent;
+        let mut guard = 0u8;
+        while parent != NO_KEY && guard < 64 {
+            let node = &self.nodes[parent as usize];
+            if let Some((name, width)) = self.containers.get(&parent) {
+                let named = (!name.is_empty()).then(|| name.clone());
+                out.push((named, *width));
+            }
+            parent = node.parent;
+            guard += 1;
+        }
+        out
+    }
+
     /// Sets the resolved classes of `key` (a Rust component's styles go
     /// straight here).
     pub(super) fn set_class_list(&mut self, key: Key, classes: Option<std::rc::Rc<ClassList>>) {
@@ -1126,10 +1148,25 @@ impl<M: TextEngine> Core<M> {
             .as_ref()
             .is_some_and(|c| !c.groups().is_empty());
         node.classes = classes;
+        let container = node
+            .classes
+            .as_ref()
+            .and_then(|classes| classes.container_name());
         let has_groups = node
             .classes
             .as_ref()
             .is_some_and(|c| !c.groups().is_empty());
+        match container {
+            Some(name) => match self.containers.get_mut(&key) {
+                Some(slot) => slot.0 = name,
+                None => {
+                    self.containers.insert(key, (name, 0.0));
+                }
+            },
+            None => {
+                self.containers.remove(&key);
+            }
+        }
         self.update_tracking(key);
         self.restyle(key);
         if had_groups || has_groups {
@@ -1298,7 +1335,7 @@ impl<M: TextEngine> Core<M> {
     }
 
     /// Restyles the nodes inside `key` whose classes depend on `changed`.
-    fn restyle_subtree(&mut self, key: Key, changed: u16) {
+    pub(super) fn restyle_subtree(&mut self, key: Key, changed: u16) {
         let mut stack: Vec<Key> = self.nodes[key as usize].children.clone();
         while let Some(k) = stack.pop() {
             let node = &self.nodes[k as usize];
@@ -1790,6 +1827,11 @@ impl<M: TextEngine> Core<M> {
         style: &mut Style,
         props: &mut ClassProps,
     ) {
+        let held = self.ancestor_containers(key);
+        let containers: Vec<_> = held
+            .iter()
+            .map(|(name, width)| (name.as_deref(), crate::geometry::Points(*width)))
+            .collect();
         let node = &self.nodes[key as usize];
         if let Some(classes) = node.classes.clone() {
             let group = |name: &str| self.group_states(key, name);
@@ -1814,6 +1856,7 @@ impl<M: TextEngine> Core<M> {
                 states: self.styled_states(key) & !without,
                 position: pos,
                 group: &group,
+                containers: &containers,
             };
             let inline = &node.inline_style;
             let current = crate::tailwind::CurrentColor {
