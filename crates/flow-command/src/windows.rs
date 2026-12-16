@@ -1,15 +1,14 @@
 //! `flow package --target windows`: a directory with the release runner
 //! renamed after the app, its icon embedded as the executable's icon
 //! resource, and the bundle next to it; and the same as a `.zip`. Needs no
-//! tools: the icon is written into the copied executable with Windows'
-//! resource update API. The icon also goes next to the bundle as
+//! tools: the icon is written into the copied executable on every host
+//! ([`crate::pe_icon`]). The icon also goes next to the bundle as
 //! `flow\icon.ico`, which the runner shows on its windows when the
-//! executable has none (packaged off Windows) and registers for its
-//! notifications; the development host gets one made the same way
-//! ([`host_args`]). An installer, `<name>-setup.exe`, is compiled from the
-//! directory with Inno Setup (`ISCC.exe`) when it is installed, as
-//! many desktop apps do; its script, `<name>.iss`, is written
-//! either way ([`installer`]).
+//! executable has none and registers for its notifications; the development
+//! host gets one made the same way ([`host_args`]). An installer,
+//! `<name>-setup.exe`, is compiled from the directory with Inno Setup
+//! (`ISCC.exe`) when it is installed, as many desktop apps do; its script,
+//! `<name>.iss`, is written either way ([`installer`]).
 
 use std::{
     ffi::OsString,
@@ -26,12 +25,6 @@ use crate::{
     runtime::{self, Platform},
     ui,
 };
-
-/// The id of the icon group resource the runner's window class loads
-/// (`LoadIconW(hinstance, 1)` in `flow-platform-windows`), which Explorer
-/// and the taskbar show too (the executable's first icon group).
-#[cfg(windows)]
-const ICON_ID: u16 = 1;
 
 /// The sizes of the icon's images: the small and large icons at 100% to
 /// 200% scaling, and Explorer's largest view.
@@ -520,7 +513,7 @@ fn icon_file(images: &[IconImage]) -> Vec<u8> {
 
 /// The `RT_GROUP_ICON` resource of `images`, whose `RT_ICON` resources
 /// have ids 1, 2, ...: a `GRPICONDIR` and a `GRPICONDIRENTRY` per image.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn icon_group(images: &[IconImage]) -> Vec<u8> {
     let mut group = Vec::with_capacity(6 + 14 * images.len());
     group.extend_from_slice(&0u16.to_le_bytes());
@@ -542,72 +535,17 @@ fn icon_group(images: &[IconImage]) -> Vec<u8> {
     group
 }
 
-/// Writes `images` into the executable `exe` as icon group [`ICON_ID`].
-#[cfg(windows)]
+/// Writes `images` into the executable `exe` as icon group 1
+/// (`LoadIconW(hinstance, 1)` in `flow-platform-windows`).
+///
+/// The same pure-Rust writer runs on every host, so a package built off
+/// Windows gets the same `RT_ICON` / `RT_GROUP_ICON` resources as one built
+/// on Windows. Other resources already in the executable stay.
 fn set_icon(exe: &Path, images: &[IconImage]) -> anyhow::Result<()> {
-    use std::os::windows::ffi::OsStrExt as _;
-
-    use windows_sys::Win32::{
-        Foundation::{FALSE, TRUE},
-        System::LibraryLoader::{BeginUpdateResourceW, EndUpdateResourceW, UpdateResourceW},
-    };
-
-    // `MAKEINTRESOURCE`: small integers in place of names.
-    const RT_ICON: u16 = 3;
-    const RT_GROUP_ICON: u16 = 14;
-    // LANG_NEUTRAL, SUBLANG_NEUTRAL: the one the loader falls back to.
-    const LANGUAGE: u16 = 0;
-
-    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
-    // SAFETY: `path` is a NUL-terminated wide string; the handle is ended
-    // below on every path.
-    let update = unsafe { BeginUpdateResourceW(path.as_ptr(), FALSE) };
-    if update.is_null() {
-        return Err(std::io::Error::last_os_error()).context("BeginUpdateResourceW");
-    }
-    let resource = |kind: u16, id: u16, data: &[u8]| {
-        // SAFETY: integer resource types and names (`MAKEINTRESOURCE`), and
-        // `data` alive for the call, which copies it.
-        let ok = unsafe {
-            UpdateResourceW(
-                update,
-                kind as usize as *const u16,
-                id as usize as *const u16,
-                LANGUAGE,
-                data.as_ptr().cast(),
-                data.len() as u32,
-            )
-        };
-        if ok == 0 {
-            Err(std::io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
-    };
-    let mut result = Ok(());
-    for (index, image) in images.iter().enumerate() {
-        result = result.and_then(|()| resource(RT_ICON, index as u16 + 1, &image.data));
-    }
-    result = result.and_then(|()| resource(RT_GROUP_ICON, ICON_ID, &icon_group(images)));
-    let discard = if result.is_ok() { FALSE } else { TRUE };
-    // SAFETY: the handle from `BeginUpdateResourceW`, ended once.
-    let ended = unsafe { EndUpdateResourceW(update, discard) } != 0;
-    result.context("UpdateResourceW")?;
-    if !ended {
-        return Err(std::io::Error::last_os_error()).context("EndUpdateResourceW");
-    }
-    Ok(())
-}
-
-/// Off Windows there is no API to write the resources: Explorer shows the
-/// executable with the default icon, and its windows show `flow\icon.ico`.
-#[cfg(not(windows))]
-fn set_icon(exe: &Path, _images: &[IconImage]) -> anyhow::Result<()> {
-    ui::warn(format!(
-        "{} has the default icon in Explorer: icons are embedded when packaging on Windows (its windows and notifications show the app's)",
-        ui::path(exe)
-    ));
-    Ok(())
+    let ico = icon_file(images);
+    let pe = fs::read(exe).with_context(|| format!("read {}", exe.display()))?;
+    let updated = crate::pe_icon::embed_ico_in_pe(&pe, &ico)?;
+    fs::write(exe, updated).with_context(|| format!("write {}", exe.display()))
 }
 
 /// Zips `dir` into `archive`, its entries under `<root>/`.
@@ -862,6 +800,55 @@ mod tests {
         )
         .unwrap();
         assert_eq!(code, "code");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_icon_embeds_frames_and_replacing_them_is_idempotent() {
+        let dir = std::env::temp_dir().join(format!("flow-set-icon-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("app.exe");
+        let manifest = b"<assembly manifest=\"keep\"/>";
+        fs::write(&exe, crate::pe_icon::fixture_pe(false, Some(manifest))).unwrap();
+        let images = [
+            IconImage {
+                size: 16,
+                data: vec![9; 8],
+            },
+            IconImage {
+                size: 32,
+                data: vec![8; 12],
+            },
+        ];
+        set_icon(&exe, &images).unwrap();
+        let once = fs::read(&exe).unwrap();
+        assert!(once.windows(manifest.len()).any(|w| w == manifest));
+        assert!(once.windows(8).any(|w| w == [9; 8]));
+        assert!(once.windows(12).any(|w| w == [8; 12]));
+        set_icon(&exe, &images).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), once);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_icon_rejects_a_truncated_executable_without_writing() {
+        let dir = std::env::temp_dir().join(format!("flow-set-icon-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("bad.exe");
+        fs::write(&exe, b"MZ").unwrap();
+        let err = set_icon(
+            &exe,
+            &[IconImage {
+                size: 16,
+                data: vec![1, 2, 3, 4],
+            }],
+        )
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("truncated") || msg.contains("PE"), "{msg}");
+        assert_eq!(fs::read(&exe).unwrap(), b"MZ");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
