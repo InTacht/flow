@@ -1755,6 +1755,397 @@ impl Capabilities {
                 .as_ref()
                 .is_some_and(|hosts| hosts.iter().any(HostPattern::is_any))
     }
+
+    /// Capability names this grant allows and `ceiling` does not, sorted.
+    /// Empty means `self` is within `ceiling` (equal or narrower).
+    pub fn exceeds(&self, ceiling: &Capabilities) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.process.exit && !ceiling.process.exit {
+            out.push("process.exit".into());
+        }
+        for name in &self.process.execute {
+            if !ceiling.process.execute.iter().any(|c| c == name) {
+                out.push("process.execute".into());
+                break;
+            }
+        }
+        for name in &self.process.env {
+            if !ceiling.process.env.iter().any(|c| c == name) {
+                out.push("process.env".into());
+                break;
+            }
+        }
+        for root in &self.fs.read {
+            if !root_within(root, &ceiling.fs.read) {
+                out.push("fs.read".into());
+                break;
+            }
+        }
+        for root in &self.fs.write {
+            if !root_within(root, &ceiling.fs.write) {
+                out.push("fs.write".into());
+                break;
+            }
+        }
+        for host in &self.network.hosts {
+            if !pattern_covered(host, &ceiling.network.hosts) {
+                out.push("network.hosts".into());
+                break;
+            }
+        }
+        for grant in &self.network.http {
+            if !http_within(grant, &ceiling.network) {
+                out.push("network.http".into());
+                break;
+            }
+        }
+        for socket in &self.network.sockets {
+            if !ceiling.network.sockets.iter().any(|c| c == socket) {
+                out.push("network.sockets".into());
+                break;
+            }
+        }
+        match (&self.webview, &ceiling.webview) {
+            (Some(_asked), None) => out.push("webview".into()),
+            (Some(asked), Some(allowed))
+                if asked.iter().any(|host| !pattern_covered(host, allowed)) =>
+            {
+                out.push("webview.hosts".into());
+            }
+            _ => {}
+        }
+        if self.webview_input && !ceiling.webview_input {
+            out.push("webview.input".into());
+        }
+        if self.webview_runtime_origin && !ceiling.webview_runtime_origin {
+            out.push("webview.runtimeOrigin".into());
+        }
+        for media in &self.webview_media {
+            if !ceiling.webview_media.contains(media) {
+                out.push("webview.media".into());
+                break;
+            }
+        }
+        for (name, asked, allowed) in [
+            ("statusBar", self.status_bar, ceiling.status_bar),
+            ("clipboard", self.clipboard, ceiling.clipboard),
+            ("picker", self.picker, ceiling.picker),
+            ("share", self.share, ceiling.share),
+            ("speech", self.speech, ceiling.speech),
+            ("notifications", self.notifications, ceiling.notifications),
+            ("audio", self.audio, ceiling.audio),
+            ("application", self.application, ceiling.application),
+            ("homeDir", self.home_dir, ceiling.home_dir),
+        ] {
+            if asked && !allowed {
+                out.push(name.into());
+            }
+        }
+        if self
+            .host
+            .iter()
+            .any(|name| !name_within(name, &ceiling.host))
+        {
+            out.push("host".into());
+        }
+        match (&self.open_url, &ceiling.open_url) {
+            (Some(_), None) => out.push("openUrl".into()),
+            (Some(asked), Some(allowed)) => {
+                let wider = if asked.schemes.is_empty() {
+                    !allowed.schemes.is_empty()
+                } else {
+                    asked.schemes.iter().any(|scheme| !allowed.allows(scheme))
+                };
+                if wider {
+                    out.push("openUrl".into());
+                }
+            }
+            _ => {}
+        }
+        windows_exceed(&self.windows, &ceiling.windows, &mut out);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The intersection of `self` and `ceiling`: nothing the result allows
+    /// is outside `ceiling`.
+    pub fn narrowed_to(&self, ceiling: &Capabilities) -> Capabilities {
+        let mut out = ceiling.clone();
+        out.process.exit = self.process.exit && ceiling.process.exit;
+        out.process.execute = self
+            .process
+            .execute
+            .iter()
+            .filter(|name| ceiling.process.execute.iter().any(|c| c == *name))
+            .cloned()
+            .collect();
+        out.process.env = self
+            .process
+            .env
+            .iter()
+            .filter(|name| ceiling.process.env.iter().any(|c| c == *name))
+            .cloned()
+            .collect();
+        out.fs.read = self
+            .fs
+            .read
+            .iter()
+            .filter(|root| root_within(root, &ceiling.fs.read))
+            .cloned()
+            .collect();
+        out.fs.write = self
+            .fs
+            .write
+            .iter()
+            .filter(|root| root_within(root, &ceiling.fs.write))
+            .cloned()
+            .collect();
+        out.network.hosts = intersect_patterns(&self.network.hosts, &ceiling.network.hosts);
+        out.network.http = self
+            .network
+            .http
+            .iter()
+            .filter(|grant| http_within(grant, &ceiling.network))
+            .cloned()
+            .collect();
+        out.network.sockets = self
+            .network
+            .sockets
+            .iter()
+            .filter(|socket| ceiling.network.sockets.iter().any(|c| c == *socket))
+            .cloned()
+            .collect();
+        out.webview = match (&self.webview, &ceiling.webview) {
+            (Some(asked), Some(allowed)) => Some(intersect_patterns(asked, allowed)),
+            _ => None,
+        };
+        out.webview_input = self.webview_input && ceiling.webview_input;
+        out.webview_runtime_origin = self.webview_runtime_origin && ceiling.webview_runtime_origin;
+        out.webview_media = self
+            .webview_media
+            .iter()
+            .filter(|media| ceiling.webview_media.contains(media))
+            .copied()
+            .collect();
+        out.status_bar = self.status_bar && ceiling.status_bar;
+        out.clipboard = self.clipboard && ceiling.clipboard;
+        out.picker = self.picker && ceiling.picker;
+        out.share = self.share && ceiling.share;
+        out.speech = self.speech && ceiling.speech;
+        out.notifications = self.notifications && ceiling.notifications;
+        out.audio = self.audio && ceiling.audio;
+        out.application = self.application && ceiling.application;
+        out.home_dir = self.home_dir && ceiling.home_dir;
+        out.host = intersect_names(&self.host, &ceiling.host);
+        out.open_url = match (&self.open_url, &ceiling.open_url) {
+            (Some(asked), Some(allowed)) => Some(OpenUrlGrant {
+                schemes: if asked.schemes.is_empty() {
+                    allowed.schemes.clone()
+                } else if allowed.schemes.is_empty() {
+                    asked.schemes.clone()
+                } else {
+                    asked
+                        .schemes
+                        .iter()
+                        .filter(|scheme| allowed.allows(scheme))
+                        .cloned()
+                        .collect()
+                },
+            }),
+            _ => None,
+        };
+        out.windows = intersect_windows(self.windows.as_ref(), ceiling.windows.as_ref());
+        out
+    }
+}
+
+fn root_within(root: &str, ceiling: &[String]) -> bool {
+    ceiling.iter().any(|allowed| {
+        allowed == root
+            || root.strip_prefix(allowed.as_str()).is_some_and(|tail| {
+                tail.is_empty() || tail.starts_with('/') || tail.starts_with('\\')
+            })
+    })
+}
+
+fn pattern_covered(needle: &HostPattern, hay: &[HostPattern]) -> bool {
+    hay.iter().any(|pattern| {
+        if pattern.as_str() == "*" || pattern.as_str() == needle.as_str() {
+            return true;
+        }
+        match (
+            pattern.as_str().strip_prefix("*."),
+            needle.as_str().strip_prefix("*."),
+        ) {
+            (Some(suffix), Some(inner)) => {
+                inner == suffix || inner.ends_with(&format!(".{suffix}"))
+            }
+            (Some(_), None) => pattern.matches(needle.as_str()),
+            _ => false,
+        }
+    })
+}
+
+fn intersect_patterns(asked: &[HostPattern], ceiling: &[HostPattern]) -> Vec<HostPattern> {
+    if asked.iter().any(|pattern| pattern.as_str() == "*") {
+        return ceiling.to_vec();
+    }
+    if ceiling.iter().any(|pattern| pattern.as_str() == "*") {
+        return asked.to_vec();
+    }
+    asked
+        .iter()
+        .filter(|pattern| pattern_covered(pattern, ceiling))
+        .cloned()
+        .collect()
+}
+
+fn name_within(name: &str, ceiling: &[String]) -> bool {
+    ceiling.iter().any(|grant| {
+        if grant == "*" || grant == name {
+            return true;
+        }
+        if let Some(prefix) = grant.strip_suffix('*') {
+            return name.starts_with(prefix);
+        }
+        if let Some(prefix) = name.strip_suffix('*') {
+            return grant == "*"
+                || grant
+                    .strip_suffix('*')
+                    .is_some_and(|p| prefix.starts_with(p));
+        }
+        false
+    })
+}
+
+fn intersect_names(asked: &[String], ceiling: &[String]) -> Vec<String> {
+    if asked.iter().any(|name| name == "*") && ceiling.iter().any(|name| name == "*") {
+        return vec!["*".into()];
+    }
+    if asked.iter().any(|name| name == "*") {
+        return ceiling
+            .iter()
+            .filter(|name| name.as_str() != "*")
+            .cloned()
+            .collect();
+    }
+    if ceiling.iter().any(|name| name == "*") {
+        return asked.to_vec();
+    }
+    asked
+        .iter()
+        .filter(|name| name_within(name, ceiling))
+        .cloned()
+        .collect()
+}
+
+fn http_within(grant: &HttpGrant, ceiling: &NetworkGrants) -> bool {
+    ceiling.http.iter().any(|wide| http_covers(wide, grant))
+        || (grant.methods.is_empty()
+            && grant.schemes.is_empty()
+            && grant.port.is_none()
+            && grant.paths.is_empty()
+            && grant.path_prefixes.is_empty()
+            && pattern_covered(&grant.host, &ceiling.hosts))
+        || pattern_covered(&grant.host, &ceiling.hosts)
+}
+
+fn http_covers(wide: &HttpGrant, narrow: &HttpGrant) -> bool {
+    let host_ok = wide.host.as_str() == "*"
+        || wide.host.as_str() == narrow.host.as_str()
+        || wide.host.matches(narrow.host.as_str());
+    let lists = |wide: &[String], narrow: &[String]| {
+        wide.is_empty() || narrow.iter().all(|item| wide.iter().any(|w| w == item))
+    };
+    host_ok
+        && lists(&wide.methods, &narrow.methods)
+        && lists(&wide.schemes, &narrow.schemes)
+        && (wide.port.is_none() || wide.port == narrow.port)
+        && (wide.paths.is_empty() || narrow.paths.iter().all(|path| wide.paths.contains(path)))
+        && (wide.path_prefixes.is_empty()
+            || narrow
+                .path_prefixes
+                .iter()
+                .all(|path| wide.path_prefixes.contains(path)))
+}
+
+fn windows_exceed(
+    asked: &Option<WindowsGrant>,
+    ceiling: &Option<WindowsGrant>,
+    out: &mut Vec<String>,
+) {
+    let Some(asked) = asked else {
+        return;
+    };
+    let Some(ceiling) = ceiling else {
+        out.push("windows".into());
+        return;
+    };
+    if asked.overlay && !ceiling.overlay {
+        out.push("windows.overlay".into());
+    }
+    if let Some(max) = ceiling.max
+        && asked.max.is_none_or(|count| count > max)
+    {
+        out.push("windows.max".into());
+    }
+    if !ceiling.kinds.is_empty()
+        && (asked.kinds.is_empty() || asked.kinds.iter().any(|kind| !ceiling.kinds.contains(kind)))
+    {
+        out.push("windows.kinds".into());
+    }
+    if !ceiling.levels.is_empty()
+        && (asked.levels.is_empty()
+            || asked
+                .levels
+                .iter()
+                .any(|level| !ceiling.levels.contains(level)))
+    {
+        out.push("windows.levels".into());
+    }
+}
+
+fn intersect_windows(
+    asked: Option<&WindowsGrant>,
+    ceiling: Option<&WindowsGrant>,
+) -> Option<WindowsGrant> {
+    let (asked, ceiling) = (asked?, ceiling?);
+    let kinds = if asked.kinds.is_empty() {
+        ceiling.kinds.clone()
+    } else if ceiling.kinds.is_empty() {
+        asked.kinds.clone()
+    } else {
+        asked
+            .kinds
+            .iter()
+            .filter(|kind| ceiling.kinds.contains(kind))
+            .copied()
+            .collect()
+    };
+    let levels = if asked.levels.is_empty() {
+        ceiling.levels.clone()
+    } else if ceiling.levels.is_empty() {
+        asked.levels.clone()
+    } else {
+        asked
+            .levels
+            .iter()
+            .filter(|level| ceiling.levels.contains(level))
+            .copied()
+            .collect()
+    };
+    Some(WindowsGrant {
+        kinds,
+        levels,
+        max: match (asked.max, ceiling.max) {
+            (Some(left), Some(right)) => Some(left.min(right)),
+            (None, Some(right)) => Some(right),
+            (Some(left), None) => Some(left),
+            (None, None) => None,
+        },
+        overlay: asked.overlay && ceiling.overlay,
+    })
 }
 
 /// What host function names (`@intacht/flow/host`) are made of, for messages.
@@ -4676,5 +5067,26 @@ mod tests {
             let c = caps(serde_json::json!({ "openUrl": json }));
             assert_eq!(c.to_json()["openUrl"], json);
         }
+    }
+
+    #[test]
+    fn exceeds_names_escalations_and_narrow_stays_inside() {
+        let ceiling =
+            caps(r#"{"clipboard":true,"host":["message"],"network":{"hosts":["api.example"]}}"#);
+        let narrower = caps(r#"{"clipboard":true,"host":["message"]}"#);
+        assert!(narrower.exceeds(&ceiling).is_empty());
+        assert!(!narrower.narrowed_to(&ceiling).clipboard || ceiling.clipboard);
+        let escalated = caps(
+            r#"{"clipboard":true,"share":true,"host":["message","admin"],"network":{"hosts":["evil.test"]}}"#,
+        );
+        let names = escalated.exceeds(&ceiling);
+        assert!(names.iter().any(|name| name == "share"));
+        assert!(names.iter().any(|name| name == "host"));
+        assert!(names.iter().any(|name| name == "network.hosts"));
+        let clamped = escalated.narrowed_to(&ceiling);
+        assert!(clamped.exceeds(&ceiling).is_empty());
+        assert!(clamped.clipboard);
+        assert!(!clamped.share);
+        assert_eq!(clamped.host, vec!["message".to_owned()]);
     }
 }

@@ -14,6 +14,8 @@ pub mod browser;
 
 mod access;
 mod app_directory;
+#[cfg(all(feature = "js-core", not(target_arch = "wasm32")))]
+mod applet;
 mod cache;
 mod error;
 mod host_channel;
@@ -893,6 +895,8 @@ struct UpdaterOverNetwork {
     config: Option<Arc<[u8]>>,
     /// [`Bundle::package`].
     running: Option<Arc<PackageInfo>>,
+    /// Host `grantCeiling` applied before a downloaded package is staged.
+    grant_ceiling: Option<Capabilities>,
 }
 
 impl UpdaterOverNetwork {
@@ -906,11 +910,19 @@ impl UpdaterOverNetwork {
         if assets.is_none() && bundle.updater_config.is_none() {
             return None;
         }
+        let config_ceiling = bundle.updater_config.as_deref().and_then(|bytes| {
+            let config = flow_updater::Config::parse(bytes).ok()?;
+            let value = config.grant_ceiling()?.clone();
+            Capabilities::from_json_lenient(&value)
+                .ok()
+                .map(|(caps, _)| caps)
+        });
         Some(Arc::new(UpdaterOverNetwork {
             network: network?,
             assets,
             config: bundle.updater_config.clone(),
             running: bundle.package.clone(),
+            grant_ceiling: updates::host_grant_ceiling(bundle, config_ceiling),
         }))
     }
 }
@@ -926,6 +938,7 @@ impl UpdaterOverNetwork {
             assets: Some(assets?),
             config: None,
             running: None,
+            grant_ceiling: None,
         }))
     }
 }
@@ -960,7 +973,14 @@ impl flow_kernel::runtime::UpdaterHost for UpdaterOverNetwork {
         roots: &[String],
         newer_than: u64,
     ) -> Result<flow_kernel::runtime::PackageVersion, String> {
-        let app = updates::verify_download(file, updates, app_id, roots, newer_than)?;
+        let app = updates::verify_download(
+            file,
+            updates,
+            app_id,
+            roots,
+            newer_than,
+            self.grant_ceiling.as_ref(),
+        )?;
         let mut version = flow_kernel::runtime::PackageVersion::default();
         version.version = app.version;
         version.build = app.build;
@@ -5146,6 +5166,7 @@ mod updater_range_tests {
             assets: None,
             config: None,
             running: None,
+            grant_ceiling: None,
         };
         (net, host)
     }
@@ -5434,6 +5455,7 @@ mod updater_range_tests {
             assets: None,
             config: None,
             running: None,
+            grant_ceiling: None,
         };
         let url = format!("http://127.0.0.1:{redirect_port}/latest/app.tar.gz");
 

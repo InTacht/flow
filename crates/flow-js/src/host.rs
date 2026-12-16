@@ -49,6 +49,10 @@ pub(crate) struct Shared {
     pub(crate) system_exit_handler: RefCell<Option<ExitHandler>>,
     /// The embedding app's side of `@intacht/flow/host` (the engine's bridge).
     pub(crate) host_bridge: RefCell<Option<Rc<dyn flow_kernel::host_channel::HostBridge>>>,
+    /// Project-local applet source. `None`: `<AppletHost>` cannot load.
+    pub(crate) applet_loader: RefCell<Option<crate::applet::Loader>>,
+    /// Open applet isolates, keyed by the id `<AppletHost>` holds.
+    pub(crate) applets: RefCell<crate::applet::Table>,
     pub(crate) system_websocket:
         RefCell<Option<std::sync::Arc<dyn flow_kernel::websocket::WebSocketTransport>>>,
     /// What the host refuses the app's sockets and WebSockets with (a
@@ -281,6 +285,10 @@ impl Host {
     /// Retire native work and JS together while retaining the core's rendered
     /// snapshot and already queued operations. Never called under a JS entry.
     fn stop_work(&self) {
+        if self.cx.is_live() {
+            self.cx
+                .with(|cx| crate::applet::clear(&self.shared, cx.as_raw().as_ptr()));
+        }
         self.scheduler.disable();
         self.shared.system_wake.borrow_mut().take();
         self.shared.system_exit_handler.borrow_mut().take();
@@ -702,6 +710,7 @@ impl Host {
 
     /// Moves the ops committed by JS since the last call into `out`.
     pub fn take_ops(&self, out: &mut Vec<Op>) {
+        self.poll_applets();
         let mut ops = self.shared.ops.borrow_mut();
         if out.is_empty() {
             std::mem::swap(out, &mut ops);
@@ -778,6 +787,20 @@ impl Host {
     /// (`host.params` is read when the module is first imported).
     pub fn set_host_bridge(&self, bridge: Rc<dyn flow_kernel::host_channel::HostBridge>) {
         *self.shared.host_bridge.borrow_mut() = Some(bridge);
+    }
+
+    /// Loads a project-local `.tsx` or `.fpkg` when `<AppletHost>` opens.
+    pub fn set_applet_loader(&self, loader: Option<crate::applet::Loader>) {
+        *self.shared.applet_loader.borrow_mut() = loader;
+    }
+
+    /// Drains applet reactions into the parent view.
+    pub fn poll_applets(&self) {
+        if !self.cx.is_live() {
+            return;
+        }
+        self.cx
+            .with(|cx| crate::applet::poll(&self.shared, cx.as_raw().as_ptr()));
     }
 
     /// Delivers the embedding app's event `name` (`host.on`): to the

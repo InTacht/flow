@@ -86,8 +86,8 @@ mod trust;
 pub use crate::{
     keys::{PublicKey, SecretKey},
     package::{
-        App, Contents, FileKind, Header, PackageReceipt, VerifiedPackage, build, resign,
-        source_map, verify_signature,
+        App, Contents, FileKind, Header, PackageReceipt, VerifiedPackage, build, load_signed,
+        resign, source_map, verify_signature,
     },
     trust::{Certificate, Revocations, TrustStore, certify, revoke},
 };
@@ -148,6 +148,9 @@ pub enum Error {
     /// The trust store's state could not be read or written.
     #[error("trust state: {0}")]
     State(String),
+    /// The package grants capabilities past the host's `grantCeiling`.
+    #[error("package escalates capabilities beyond grantCeiling: {}", .0.join(", "))]
+    Escalation(Vec<String>),
 }
 
 /// `*` (any), `prefix.*` (ids under `prefix.`) or an exact app id.

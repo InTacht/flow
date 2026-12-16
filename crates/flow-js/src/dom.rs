@@ -1439,7 +1439,7 @@ fn collect_ids(cx: *mut JsContext, node: JsValue, ids: &mut Vec<NodeId>) {
 // --- Elements, text, props -----------------------------------------------------
 
 /// `element(tag)`: a new host element.
-unsafe extern "C" fn element(
+pub(crate) unsafe extern "C" fn element(
     cx: *mut JsContext,
     _this: JsValue,
     argc: c_int,
@@ -1484,7 +1484,7 @@ unsafe extern "C" fn text(
 }
 
 /// `append(parent, child)`: a static child at the end.
-unsafe extern "C" fn append(
+pub(crate) unsafe extern "C" fn append(
     cx: *mut JsContext,
     _this: JsValue,
     argc: c_int,
@@ -2418,7 +2418,7 @@ unsafe extern "C" fn item_run(
 
 /// `insert(parent, value, marker)`: children before `marker` (or at the
 /// end).
-unsafe extern "C" fn insert(
+pub(crate) unsafe extern "C" fn insert(
     cx: *mut JsContext,
     _this: JsValue,
     argc: c_int,

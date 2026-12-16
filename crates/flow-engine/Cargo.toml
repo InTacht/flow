@@ -58,6 +58,8 @@ pollster = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 # A packaged app's update configuration (`updates`).
 flow-updater.workspace = true
+# On-demand bundles for `<AppletHost src="...tsx">`.
+flow-bundler = { workspace = true, features = ["bundle"] }
 # `RUST_LOG` of the desktop release runners' logger (`logging`).
 env_filter.workspace = true
 

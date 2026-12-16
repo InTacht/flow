@@ -444,7 +444,33 @@ fn header(bytes: &[u8]) -> Result<(Header, usize, usize), Error> {
     Ok((header, PREFIX + len, signed))
 }
 
-/// Checks only the package signature against its own certificate's key  -
+/// Checks the package signature against its own certificate's key and
+/// returns the bundle source plus declared capabilities. Project-local
+/// applets use this. OTA installs use [`crate::TrustStore::verify_within`],
+/// which also requires a trusted root and a `grantCeiling`.
+pub fn load_signed(bytes: &[u8]) -> Result<VerifiedPackage, Error> {
+    let (header, data_start, signed) = self_signed(bytes)?;
+    if let Some(field) = header
+        .critical
+        .iter()
+        .find(|field| header.unknown.contains_key(field.as_str()))
+    {
+        return Err(Error::Format(format!(
+            "it needs `{field}`, which this runtime does not support (a newer runtime does)"
+        )));
+    }
+    check_app_id(&header.app.id)?;
+    if !crate::version_at_least(crate::RUNTIME_VERSION, &header.min_runtime) {
+        return Err(Error::RuntimeTooOld {
+            needs: header.min_runtime.clone(),
+            runtime: crate::RUNTIME_VERSION.to_owned(),
+        });
+    }
+    let key_id = header.certificate.claimed_key()?.id();
+    materialize(&header, bytes, data_start, signed, key_id, "")
+}
+
+/// Checks only the package signature against its own certificate's key
 /// for `flow verify` without a root. Returns the header.
 pub fn verify_signature(bytes: &[u8]) -> Result<Header, Error> {
     self_signed(bytes).map(|(header, ..)| header)
@@ -617,6 +643,19 @@ pub(crate) fn open(
     }
     check_tiling(&header, data_start, signed)?;
     check_file_paths(&header.files)?;
+    materialize(&header, bytes, data_start, signed, key_id, bytecode_version)
+}
+
+fn materialize(
+    header: &Header,
+    bytes: &[u8],
+    data_start: usize,
+    signed: usize,
+    key_id: String,
+    bytecode_version: &str,
+) -> Result<VerifiedPackage, Error> {
+    check_tiling(header, data_start, signed)?;
+    check_file_paths(&header.files)?;
     let mut package = VerifiedPackage {
         app: header.app.clone(),
         capabilities: header.capabilities.clone(),
@@ -704,6 +743,21 @@ mod tests {
 
         let ok = assemble(&contents("com.example.demo"), &release, &cert, 150).unwrap();
         assert!(store.verify(&ok, "v").is_ok());
+        let mut narrow = contents("com.example.demo");
+        narrow.capabilities = Some(serde_json::json!({ "clipboard": true }));
+        let bytes = assemble(&narrow, &release, &cert, 150).unwrap();
+        let ceiling = flow_kernel::access::Capabilities::from_json(&serde_json::json!({
+            "clipboard": true,
+            "share": true
+        }))
+        .unwrap();
+        assert!(store.verify_within(&bytes, "v", Some(&ceiling)).is_ok());
+        let tight = flow_kernel::access::Capabilities::default();
+        match store.verify_within(&bytes, "v", Some(&tight)) {
+            Err(Error::Escalation(names)) => assert!(names.iter().any(|name| name == "clipboard")),
+            other => panic!("expected an escalation, got {other:?}"),
+        }
+        assert_eq!(load_signed(&bytes).unwrap().source, "1");
         let other_app = assemble(&contents("com.evil.app"), &release, &cert, 150).unwrap();
         assert!(
             matches!(store.verify(&other_app, "v"), Err(Error::Certificate(m)) if m.contains("com.evil.app"))

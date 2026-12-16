@@ -10,6 +10,7 @@
 //! thread.
 
 mod animated;
+mod applet;
 mod bytecode;
 mod canvas;
 mod chunks;
@@ -65,6 +66,7 @@ pub use flow_kernel::{
 };
 
 pub use crate::{
+    applet::{Loader, Program},
     bytecode::{
         BUNDLE_NAME, BYTECODE_VERSION, Strip, compile_bytecode, compile_bytecode_with,
         compile_chunk_bytecode,

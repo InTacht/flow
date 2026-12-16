@@ -10,8 +10,8 @@
 //!    [`MIN_XQUA_VERSION`].
 //! 3. Otherwise Flow checks its managed binary under
 //!    `<FLOW_HOME>/toolchains/xqua/<PINNED_XQUA_VERSION>/xqua` (default
-//!    `~/.flow/toolchains/xqua/0.5.0/xqua` on Unix or
-//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.5.0\xqua.exe` on Windows) and, when
+//!    `~/.flow/toolchains/xqua/0.5.2/xqua` on Unix or
+//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.5.2\xqua.exe` on Windows) and, when
 //!    `auto_install` is requested and `FLOW_OFFLINE` is unset, lazily downloads
 //!    and SHA-256 verifies [`PINNED_XQUA_VERSION`] from GitHub Releases, sharing
 //!    the standard `~/.xqua` home cache.
@@ -34,8 +34,8 @@ use tar::Archive;
 use crate::{self_update, ui};
 
 const XQUA_REPO: &str = "InTacht/xqua";
-const PINNED_XQUA_VERSION: &str = "0.5.0";
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 5, 0);
+const PINNED_XQUA_VERSION: &str = "0.5.2";
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 5, 2);
 const MAX_XQUA_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024;
 
@@ -358,12 +358,22 @@ pub(crate) fn xtask_command(root: &Path, task_args: &[&str]) -> Command {
     cmd
 }
 
-/// Metadata command seam.
+/// `xqua metadata`. Callers append `metadata` and its flags.
 ///
-/// ceiling: `xqua 0.5.0` has no `xqua metadata` subcommand; revisit when
-/// `InTacht/xqua` ships `xqua metadata` (`v0.5.1`).
+/// `FLOW_TOOLCHAIN=cargo` or `CARGO` keeps the cargo binary. Otherwise this
+/// is the resolved `xqua` (or `xqua` on `PATH` when none has been probed).
 pub(crate) fn cargo_metadata_command() -> Command {
-    Command::new(cargo_bin())
+    if env::var_os("CARGO").is_some()
+        || env::var_os("FLOW_TOOLCHAIN")
+            .as_deref()
+            .is_some_and(|value| value == OsStr::new("cargo"))
+    {
+        return Command::new(cargo_bin());
+    }
+    if let Some(xqua) = resolve_xqua(false) {
+        return Command::new(xqua);
+    }
+    Command::new(xqua_bin_name())
 }
 
 /// Fallback command seam for builds that require Cargo-specific overrides.
@@ -391,8 +401,9 @@ mod tests {
 
         assert!(!version_meets_minimum((0, 4, 1)));
         assert!(!version_meets_minimum((0, 4, 2)));
-        assert!(version_meets_minimum((0, 5, 0)));
-        assert!(version_meets_minimum((0, 5, 1)));
+        assert!(!version_meets_minimum((0, 5, 0)));
+        assert!(!version_meets_minimum((0, 5, 1)));
+        assert!(version_meets_minimum((0, 5, 2)));
         assert!(version_meets_minimum((1, 0, 0)));
     }
 
@@ -427,7 +438,7 @@ mod tests {
         );
         assert_eq!(
             custom,
-            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.5.0").join(xqua_bin_name()))
+            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.5.2").join(xqua_bin_name()))
         );
 
         let fallback = managed_xqua_path_with(
@@ -446,7 +457,7 @@ mod tests {
                 expected_root
                     .join("toolchains")
                     .join("xqua")
-                    .join("0.5.0")
+                    .join("0.5.2")
                     .join(xqua_bin_name())
             )
         );
@@ -474,7 +485,7 @@ mod tests {
         let dest = dir
             .join("toolchains")
             .join("xqua")
-            .join("0.5.0")
+            .join(PINNED_XQUA_VERSION)
             .join(xqua_bin_name());
         extract_xqua_from_tar_gz(&gz_buf, &dest).unwrap();
         assert_eq!(fs::read(&dest).unwrap(), b"#!/bin/sh\necho xqua 0.5.0\n");

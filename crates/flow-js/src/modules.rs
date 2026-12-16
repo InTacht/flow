@@ -217,6 +217,7 @@ const FLOW: &[Item] = &[
             ],
         ),
     ),
+    crate::applet::APPLET_HOST,
     (
         "View",
         Export::Value(|cx| dom::host_component(cx, "view", true)),

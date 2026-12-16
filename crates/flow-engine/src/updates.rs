@@ -121,10 +121,11 @@ pub fn package_to_run(
 ) -> Option<PackageRun> {
     // `@intacht/flow/updater` reads the shipped configuration, whatever runs.
     shipped.updater_config = config.map(Arc::from);
-    let update = Shipped::read(
+    let mut update = Shipped::read(
         shipped.updater_config.as_deref()?,
         shipped.app_id.as_deref(),
     )?;
+    update.grant_ceiling = host_grant_ceiling(shipped, update.grant_ceiling.take());
     let dir = updates_dir(support_dir?, &update.app_id);
     let chosen = choose(&dir, &update)?;
     let app = chosen.loaded.app.clone();
@@ -169,6 +170,8 @@ struct Shipped {
     app_id: String,
     build: u64,
     roots: Vec<PublicKey>,
+    /// Native host ceiling. `None`: no extra OTA capability check.
+    grant_ceiling: Option<flow_kernel::access::Capabilities>,
 }
 
 impl Shipped {
@@ -198,10 +201,16 @@ impl Shipped {
             .iter()
             .filter_map(|root| PublicKey::from_base64(root).ok())
             .collect();
+        let grant_ceiling = config.grant_ceiling().and_then(|value| {
+            flow_kernel::access::Capabilities::from_json_lenient(value)
+                .ok()
+                .map(|(caps, _)| caps)
+        });
         Some(Shipped {
             app_id: config.id,
             build: config.build.unwrap_or(1),
             roots,
+            grant_ceiling,
         })
     }
 
@@ -305,7 +314,11 @@ fn open(
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     // The header's claims are checked before anything is extracted.
     let package = trust
-        .verify(&bytes, crate::BYTECODE_VERSION)
+        .verify_within(
+            &bytes,
+            crate::BYTECODE_VERSION,
+            shipped.grant_ceiling.as_ref(),
+        )
         .map_err(|e| e.to_string())?;
     check_app(&package.app, shipped)?;
     drop(package);
@@ -344,6 +357,7 @@ pub fn verify_download(
     app_id: &str,
     roots: &[String],
     newer_than: u64,
+    grant_ceiling: Option<&flow_kernel::access::Capabilities>,
 ) -> Result<flow_package::App, String> {
     let roots = roots
         .iter()
@@ -356,14 +370,35 @@ pub fn verify_download(
         app_id: app_id.to_owned(),
         build: newer_than,
         roots,
+        grant_ceiling: grant_ceiling.cloned(),
     };
     let trust = shipped.trust(dir)?;
     let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let package = trust
-        .verify(&bytes, crate::BYTECODE_VERSION)
+        .verify_within(&bytes, crate::BYTECODE_VERSION, grant_ceiling)
         .map_err(|e| e.to_string())?;
     check_app(&package.app, &shipped)?;
     Ok(package.app)
+}
+
+/// The native host ceiling for an OTA package: the running bundle's
+/// effective grant, narrowed by `flow.json`'s `grantCeiling` when that
+/// file sets one (`config_ceiling` is that object already parsed).
+pub(crate) fn host_grant_ceiling(
+    bundle: &crate::Bundle,
+    config_ceiling: Option<flow_kernel::access::Capabilities>,
+) -> Option<flow_kernel::access::Capabilities> {
+    // `policy.granted` is the native host ceiling. The shipped declaration
+    // still clamps at launch (`as_shipped`) when no ceiling is set, so an
+    // older package that names a capability the app does not declare keeps
+    // running with that capability denied.
+    let granted = bundle.policy.granted.clone();
+    match (granted, config_ceiling) {
+        (Some(granted), Some(config)) => Some(granted.narrowed_to(&config)),
+        (Some(granted), None) => Some(granted),
+        (None, Some(config)) => Some(config),
+        (None, None) => None,
+    }
 }
 
 /// The trial of `trying.fpkg`: healthy, it becomes `current.fpkg` and
@@ -479,6 +514,7 @@ mod tests {
                 app_id: ID.into(),
                 build,
                 roots: vec![self.root.public()],
+                grant_ceiling: None,
             }
         }
     }
@@ -629,13 +665,13 @@ mod tests {
         let roots = [keys.root.public().to_base64()];
         let file = dir.join("next.fpkg.part");
         put(&dir, "next.fpkg.part", &keys.package(ID, 3));
-        let app = verify_download(&file, &dir, ID, &roots, 2).unwrap();
+        let app = verify_download(&file, &dir, ID, &roots, 2, None).unwrap();
         assert_eq!(app.build, 3);
-        assert!(verify_download(&file, &dir, ID, &roots, 3).is_err());
-        assert!(verify_download(&file, &dir, "com.example.other", &roots, 2).is_err());
+        assert!(verify_download(&file, &dir, ID, &roots, 3, None).is_err());
+        assert!(verify_download(&file, &dir, "com.example.other", &roots, 2, None).is_err());
         let other = [Keys::new().root.public().to_base64()];
-        assert!(verify_download(&file, &dir, ID, &other, 2).is_err());
-        assert!(verify_download(&file, &dir, ID, &[], 2).is_err());
+        assert!(verify_download(&file, &dir, ID, &other, 2, None).is_err());
+        assert!(verify_download(&file, &dir, ID, &[], 2, None).is_err());
         let trust = keys.shipped(1).trust(&dir).unwrap();
         assert_eq!(trust.accepted_build(ID), None);
     }
@@ -693,5 +729,23 @@ mod tests {
         let elsewhere = dir.join("other");
         let shipped_only = launch(shipped, &elsewhere, Some(&data));
         assert!(shipped_only.package.is_none() && shipped_only.bundle.updater_config.is_none());
+    }
+
+    #[test]
+    fn grant_ceiling_allows_narrowing_and_refuses_escalation() {
+        let (keys, dir) = (Keys::new(), temp("ceiling"));
+        let roots = [keys.root.public().to_base64()];
+        let file = dir.join("narrow.fpkg");
+        put(&dir, "narrow.fpkg", &keys.package(ID, 4));
+        let ceiling = flow_kernel::access::Capabilities::from_json(&serde_json::json!({
+            "clipboard": true,
+            "share": true
+        }))
+        .unwrap();
+        assert!(verify_download(&file, &dir, ID, &roots, 1, Some(&ceiling)).is_ok());
+        let tight = flow_kernel::access::Capabilities::default();
+        let err = verify_download(&file, &dir, ID, &roots, 1, Some(&tight)).unwrap_err();
+        assert!(err.contains("clipboard"), "{err}");
+        assert!(err.contains("grantCeiling"), "{err}");
     }
 }

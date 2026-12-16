@@ -280,6 +280,32 @@ impl TrustStore {
         Ok(package)
     }
 
+    /// [`TrustStore::verify`], then refuses a package whose declared
+    /// capabilities escalate past `ceiling`. `None` keeps [`TrustStore::verify`].
+    /// A package that declares no capabilities is the legacy grant of
+    /// everything, which escalates past a real ceiling.
+    pub fn verify_within(
+        &self,
+        bytes: &[u8],
+        bytecode_version: &str,
+        ceiling: Option<&flow_kernel::access::Capabilities>,
+    ) -> Result<VerifiedPackage, Error> {
+        let package = self.verify(bytes, bytecode_version)?;
+        if let Some(ceiling) = ceiling {
+            let declared = match &package.capabilities {
+                Some(value) => flow_kernel::access::Capabilities::from_json_lenient(value)
+                    .map(|(caps, _)| caps)
+                    .map_err(Error::Format)?,
+                None => flow_kernel::access::Capabilities::all(),
+            };
+            let escalated = declared.exceeds(ceiling);
+            if !escalated.is_empty() {
+                return Err(Error::Escalation(escalated));
+            }
+        }
+        Ok(package)
+    }
+
     /// Records that `package` was installed: older builds of its app are
     /// refused from now on. [`TrustStore::accept_receipt`] with its
     /// receipt.

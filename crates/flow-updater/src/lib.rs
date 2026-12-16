@@ -108,6 +108,10 @@ pub struct Config {
     /// Signed packages the app takes over the air; `None`: it takes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub packages: Option<Packages>,
+    /// Capabilities an OTA package may not exceed. Narrower than the native
+    /// host grant when both are set. Absent: the host grant alone decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grant_ceiling: Option<serde_json::Value>,
 }
 
 /// `flow.json`'s `"updater": { "packages": … }`: the app runs newer builds
@@ -203,6 +207,11 @@ impl Config {
     /// no packages.
     pub fn package_roots(&self) -> &[String] {
         self.packages.as_ref().map_or(&[], |p| &p.roots)
+    }
+
+    /// The OTA `grantCeiling` object, when `flow.json` sets one.
+    pub fn grant_ceiling(&self) -> Option<&serde_json::Value> {
+        self.grant_ceiling.as_ref()
     }
 
     /// This configuration with the manifest of channel `name` (one of
@@ -1137,5 +1146,17 @@ mod tests {
         let mut short = Download::new(&sha256(b"arc"), Some(7));
         short.update(b"arc").unwrap();
         assert!(short.finish().is_err());
+    }
+
+    #[test]
+    fn grant_ceiling_round_trips_from_updater_json() {
+        let parsed = Config::parse(
+            br#"{"id":"com.example.app","version":"1.0.0","github":"owner/repo","grantCeiling":{"clipboard":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.grant_ceiling(),
+            Some(&serde_json::json!({ "clipboard": true }))
+        );
     }
 }

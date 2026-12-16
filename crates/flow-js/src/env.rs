@@ -233,12 +233,29 @@ pub(crate) fn set_tokens(cx: *mut JsContext, tokens: Arc<Tokens>) {
     let version = e.tokens_version.get().wrapping_add(1);
     e.tokens_version.set(version);
     reactive::set_signal(cx, e.tokens_signal.get(), number(version as f32));
+    crate::applet::sync_children(cx);
+}
+
+/// The tokens `token()` reads.
+pub(crate) fn tokens_arc(cx: *mut JsContext) -> Arc<Tokens> {
+    env(cx).tokens.borrow().clone()
+}
+
+/// The theme file resolver `setTheme` uses.
+pub(crate) fn theme_tokens(cx: *mut JsContext) -> ThemeTokens {
+    env(cx).theme.borrow().clone()
+}
+
+/// The platform environment last published, when one was.
+pub(crate) fn current_environment(cx: *mut JsContext) -> Option<Environment> {
+    *env(cx).current.borrow()
 }
 
 /// Sets how the app's theme file makes the tokens it is drawn with
 /// ([`flow_kernel::Core::theme_tokens`]).
 pub(crate) fn set_theme_tokens(cx: *mut JsContext, theme: ThemeTokens) {
-    env(cx).theme.replace(theme);
+    env(cx).theme.replace(theme.clone());
+    crate::applet::sync_theme(cx, theme);
 }
 
 /// Takes in the tokens of the app's theme file `json` (`flow:rt`'s `setup`,

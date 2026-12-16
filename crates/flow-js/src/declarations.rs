@@ -208,6 +208,25 @@ export type ComponentHostProps = { [K in "class" | "classList" | "style" | "acti
 /** An operating system (`platform.os`). */
 export type OS = "ios" | "android" | "macos" | "windows" | "linux" | "web";
 
+/** A post from an embedded applet (`host.post`) or a host `postMessage`. */
+export interface AppletMessage {
+  name: string;
+  data?: unknown;
+}
+
+/** The handle `<AppletHost>` gives `bridge` once the applet is open. */
+export interface AppletBridge {
+  postMessage(message: unknown): void;
+}
+
+/** `<AppletHost>`: a project-local `.tsx` or `.fpkg` in its own isolate. */
+export interface AppletHostProps {
+  src: string;
+  capabilities?: Record<string, unknown>;
+  onMessage?: (message: AppletMessage) => void;
+  bridge?: (bridge: AppletBridge) => void;
+}
+
 export declare namespace JSX {
   /** What components return and children accept. */
   type Element = ViewRef | ArrayElement | (() => Element) | string | number | boolean | null | undefined;

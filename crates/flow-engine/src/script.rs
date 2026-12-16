@@ -125,6 +125,8 @@ mod imp {
             host.set_app_url(system.app_url);
             host.set_system_wake(system.wake);
             host.set_host_bridge(system.host);
+            #[cfg(not(target_arch = "wasm32"))]
+            host.set_applet_loader(Some(crate::applet::loader()));
             host.set_lazy_rows(system.lazy_rows);
             host.set_stop_flag(stop.clone());
             let exit_requested = Rc::new(Cell::new(false));

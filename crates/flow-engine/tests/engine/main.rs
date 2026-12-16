@@ -11,6 +11,7 @@ use crossbeam_channel::Sender;
 use flow_engine::MountSink;
 use flow_kernel::MountBatch;
 
+mod applet;
 mod assets;
 mod canvas;
 mod class_bench;
