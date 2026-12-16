@@ -19,6 +19,8 @@ use crate::{
     platform::Os,
 };
 
+pub mod integrate;
+pub mod lifecycle;
 mod login_item;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod menu_icon;

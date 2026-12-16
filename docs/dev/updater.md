@@ -130,6 +130,43 @@ packages' are removed at launch). `runningPackage()` is `Bundle::package`. `shel
 - **Public records** (`Config`, `Manifest`, `Asset`, `Available`, `Packages`, `PackageAsset`, `AvailablePackage`) are non-exhaustive and implement `Default`, so later
   fields do not require applications to change exhaustive struct literals.
 
+## Unified delivery
+
+Seven targets share one `useUpdater()` object from `@intacht/flow/updater`. Hold the object the
+hook returns. Its getters (`status`, `tier`, `progress`, `verification`, `trial`) read the latest
+values, and its methods change them.
+
+| Target | Tier | What updates |
+| --- | --- | --- |
+| iOS | `tier1_ota`, or `store_redirect` | JS and assets in a signed `.fpkg`. A native ABI change sets `status` to `store_required` and `tier` to `store_redirect`. |
+| Android | `tier1_ota`, or `play_inapp` | The same package rule. A native ABI change sets `tier` to `play_inapp`. |
+| macOS | `tier2_native` | A zstd binary delta, then an atomic swap that keeps `*.prev`. |
+| Linux | `tier2_native` | The same swap for an AppImage or the packaged binary. A `.deb` install updates with apt. |
+| Windows | `tier2_native` | The same zstd delta and `*.prev` swap. |
+| Web | `web` | A generated `sw.js` when `installer.web.pwa` or `updater.web.serviceWorkerAtomicSwap` is set. |
+| Terminal | `tier2_native` | The same binary delta, with the previous binary kept until the new one is healthy. |
+
+`checkForUpdates()` records `available` and the tier, or `store_required` after an ABI mismatch.
+`downloadAndApply(files?)` applies that update. Tier 1 (`storePolicyStrictJsAssetsOnly`) rejects a
+payload whose path is `.so`, `.dylib`, `.dll`, `.exe`, or `.dex` (including `libapp.so.1`) or whose
+bytes start with ELF, Mach-O, PE, or DEX magic. `applyOnQuit()` waits for the app to quit.
+`openStoreUpdate()` returns the store URL, or the tier token when no URL was configured.
+`rollbackNow()` restores `*.prev` and clears `trial`.
+
+The web worker precaches the shell, checks SHA-384 (`sha384-` in `sw.js`), calls `skipWaiting` and
+`clients.claim` to swap caches, and after `updater.web.bootGuardSeconds` (default 5) rolls back to
+the previous cache generation unless the page posts `flow-booted`.
+
+`flow package --format dmg` stages the `.app`, an `/Applications` symlink, the background from
+`installer.desktop.macos.dmg`, and a Finder script, then runs `hdiutil` on macOS. `--format deb`
+writes an `ar` archive (`debian-binary`, `control.tar.gz` with `DEBIAN/control`, `data.tar.gz`
+with `/usr/bin/<cli>`, the desktop entry, and a hicolor icon) plus an apt `Packages` file when
+`installer.desktop.ubuntu.aptRepo.enabled` is set.
+
+`integrateDesktop()` on Linux writes `XDG_DATA_HOME/applications/<id>.desktop`, the hicolor icon,
+`~/.local/bin/<cli>`, and an optional `systemd --user` unit. `uninstallDesktop` removes them.
+Calling it again rewrites the same files.
+
 ## Limits
 
 - iOS and Android only check and report a link (`--link`): stores do not allow replacing the binary, and installing an

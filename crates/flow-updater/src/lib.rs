@@ -38,6 +38,10 @@ pub mod install;
 ))]
 pub mod delta;
 
+pub mod policy;
+
+pub use policy::{PayloadFile, js_assets_only, store_requirement};
+
 /// The name of the manifest, next to the release's assets.
 pub const MANIFEST: &str = "latest.json";
 /// The name of the manifest's detached signature.
