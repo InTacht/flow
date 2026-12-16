@@ -5,10 +5,11 @@
 //! ([`crate::pe_icon`]). The icon also goes next to the bundle as
 //! `flow\icon.ico`, which the runner shows on its windows when the
 //! executable has none and registers for its notifications; the development
-//! host gets one made the same way ([`host_args`]). An installer,
-//! `<name>-setup.exe`, is compiled from the directory with Inno Setup
-//! (`ISCC.exe`) when it is installed, as many desktop apps do; its script,
-//! `<name>.iss`, is written either way ([`installer`]).
+//! host gets one made the same way ([`host_args`]). An installer is written
+//! beside it. `installer.desktop.windows.format` `"setup-exe"` appends a
+//! self-extracting payload to a PE host ([`crate::windows_setup`]). Omitted
+//! or `"inno"` keeps the Inno Setup script `<name>.iss`, compiled to
+//! `<name>-setup.exe` with `ISCC.exe` when Inno Setup is installed.
 
 use std::{
     ffi::OsString,
@@ -91,7 +92,7 @@ pub(crate) fn package(
         ui::path(&dir),
         ui::path(&archive)
     ));
-    installer(options.out, name, id, version, &dir, &exe)?;
+    installer(options, name, id, version, &dir, &exe)?;
     if options.format == crate::android::Format::Msix {
         let msix = options.out.join(format!("{name}.msix"));
         let step = ui::Step::start(format!("packaging {}", ui::path(&msix)));
@@ -125,6 +126,130 @@ pub(crate) fn package(
     Ok(())
 }
 
+/// Writes the Windows installer `flow.json` asked for. Omitted and `"inno"`
+/// keep the Inno Setup script. `"setup-exe"` writes a self-extracting
+/// `Setup.exe`. `"msix"` leaves the MSIX path (`--format msix`) to do it.
+fn installer(
+    options: &PackageOptions<'_>,
+    name: &str,
+    id: &str,
+    version: &str,
+    dir: &Path,
+    exe: &Path,
+) -> anyhow::Result<()> {
+    let format = options
+        .config
+        .installer
+        .as_ref()
+        .map(|installer| installer.windows_format())
+        .transpose()?
+        .unwrap_or(crate::installer::WindowsFormat::Inno);
+    match format {
+        crate::installer::WindowsFormat::Inno => {
+            inno_installer(options.out, name, id, version, dir, exe)
+        }
+        crate::installer::WindowsFormat::Msix => {
+            ui::note(
+                "installer.desktop.windows.format is \"msix\": the Inno Setup script is skipped; pass --format msix to build the MSIX package",
+            );
+            Ok(())
+        }
+        crate::installer::WindowsFormat::SetupExe => {
+            setup_exe(options, name, id, version, dir, exe)
+        }
+    }
+}
+
+/// `<out>/<stem>-setup.exe`: the Windows runner as the host, the app icon
+/// embedded, then the self-extracting trailer.
+fn setup_exe(
+    options: &PackageOptions<'_>,
+    name: &str,
+    id: &str,
+    version: &str,
+    dir: &Path,
+    exe: &Path,
+) -> anyhow::Result<()> {
+    let stem = file_stem(name);
+    let setup = options.out.join(format!("{stem}-setup.exe"));
+    let step = ui::Step::start(format!("packing {}", ui::path(&setup)));
+    let host = fs::read(exe).with_context(|| format!("read {}", exe.display()))?;
+    let ico_path = dir.join("flow").join("icon.ico");
+    let ico = if ico_path.is_file() {
+        Some(fs::read(&ico_path).with_context(|| format!("read {}", ico_path.display()))?)
+    } else {
+        None
+    };
+    let mut files = collect_files(dir)?;
+    let app_dir = crate::package::config_dir(options.entry);
+    let entry = options
+        .config
+        .installer
+        .as_ref()
+        .and_then(|installer| installer.desktop.windows.as_ref())
+        .and_then(|windows| windows.entry.as_deref());
+    let (ui_path, ui_bytes, ui_name) = crate::windows_setup::setup_ui(&app_dir, entry)?;
+    files.push((ui_path, ui_bytes));
+    if let Some(installer) = &options.config.installer {
+        for companion in &installer.desktop.companions {
+            let source = app_dir.join(companion.bin.replace('\\', "/"));
+            let bytes = fs::read(&source)
+                .with_context(|| format!("read companion {}", source.display()))?;
+            files.push((format!("companions/{}", companion.name), bytes));
+        }
+    }
+    let exe_name = exe
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("{stem}.exe"));
+    let manifest = crate::windows_setup::manifest_for(
+        name,
+        id,
+        version,
+        &exe_name,
+        &ui_name,
+        options.config.installer.as_ref(),
+    );
+    let bytes = crate::windows_setup::build_setup_exe(&crate::windows_setup::SetupParts {
+        host: &host,
+        ico: ico.as_deref(),
+        files: &files,
+        manifest: &manifest,
+        key: None,
+    })?;
+    fs::write(&setup, bytes).with_context(|| format!("write {}", setup.display()))?;
+    step.done(format!("built the installer {}", ui::path(&setup)));
+    Ok(())
+}
+
+/// Files under `dir`, relative, with `/` separators.
+fn collect_files(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    let mut files = Vec::new();
+    let mut pending = vec![(dir.to_path_buf(), String::new())];
+    while let Some((current, prefix)) = pending.pop() {
+        let mut entries: Vec<_> = fs::read_dir(&current)
+            .with_context(|| format!("read {}", current.display()))?
+            .collect::<Result<Vec<_>, _>>()?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let relative = if prefix.is_empty() {
+                name.into_owned()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if entry.file_type()?.is_dir() {
+                pending.push((entry.path(), relative));
+            } else {
+                let bytes = fs::read(entry.path())?;
+                files.push((relative, bytes));
+            }
+        }
+    }
+    Ok(files)
+}
+
 /// Writes `<out>/<name>.iss`, an Inno Setup script installing `dir`, and
 /// compiles it to `<out>/<name>-setup.exe` with `ISCC.exe` when Inno Setup
 /// is installed (a warning says how otherwise).
@@ -139,7 +264,7 @@ pub(crate) fn package(
 /// The uninstaller removes the app's login item (`Application.setLoginItem`:
 /// the value of the user's `Run` key named by the app's id) when it starts
 /// this installation's executable.
-fn installer(
+fn inno_installer(
     out: &Path,
     name: &str,
     id: &str,

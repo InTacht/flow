@@ -1768,6 +1768,7 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "dunce",
+ "ed25519-dalek 2.2.0",
  "flate2",
  "flow-base",
  "flow-bundler",
@@ -1803,6 +1804,7 @@ dependencies = [
  "wasmparser",
  "windows-sys 0.61.2",
  "zip",
+ "zstd",
 ]
 
 [[package]]

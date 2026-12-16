@@ -17,6 +17,7 @@ mod entry;
 mod flowm;
 mod init;
 mod inspect;
+mod installer;
 mod linux_store;
 mod logger;
 mod mcp;
@@ -49,6 +50,7 @@ mod updater;
 mod visual;
 mod web;
 mod windows;
+mod windows_setup;
 
 use std::{
     net::Ipv4Addr,
