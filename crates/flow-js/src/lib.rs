@@ -43,6 +43,7 @@ mod standard;
 mod state;
 mod timers;
 mod touch;
+mod updater;
 mod web;
 #[cfg(test)]
 mod web_evaluation;

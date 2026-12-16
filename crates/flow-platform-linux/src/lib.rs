@@ -35,6 +35,7 @@ mod global_shortcut;
 mod gtk_test;
 mod image;
 mod input;
+mod integrate;
 mod key_focus;
 mod keyboard;
 mod keymap;
@@ -82,6 +83,7 @@ pub use crate::app::set_root;
 pub use crate::{
     app::{AppOptions, AppSource, AppView, run_app, set_components, set_ui_sets},
     image::AssetBase,
+    integrate::{integrate_desktop, purge_desktop, uninstall_desktop},
     links::set_exec_args,
     native::{ComponentContext, ComponentFactory, Components, NativeComponent},
 };

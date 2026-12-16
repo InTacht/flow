@@ -1527,12 +1527,16 @@ pub(crate) fn package(mut options: PackageOptions<'_>) -> anyhow::Result<()> {
         }
     } else if options.format.is_linux() {
         if options.target != PackageTarget::Linux {
-            bail!("--format appimage and flatpak only apply to --target linux");
+            bail!("--format appimage, flatpak, and deb only apply to --target linux");
         }
-        if options.run {
+        if options.run && options.format.blocks_run() {
             bail!(
                 "--run launches the packaged directory: drop --format, or open the package itself"
             );
+        }
+    } else if options.format == crate::android::Format::Dmg {
+        if options.target != PackageTarget::Macos {
+            bail!("--format dmg only applies to --target macos");
         }
     } else if options.format != crate::android::Format::Apk {
         if options.target != PackageTarget::Android {
@@ -2040,6 +2044,111 @@ fn package_android(
     Ok(())
 }
 
+fn wants_deb(format: crate::android::Format, config: &AppConfig) -> bool {
+    format == crate::android::Format::Deb
+        || config.installer.as_ref().is_some_and(|installer| {
+            installer
+                .desktop
+                .ubuntu
+                .as_ref()
+                .is_some_and(|ubuntu| ubuntu.formats.iter().any(|item| item == "deb"))
+        })
+}
+
+fn wants_dmg(format: crate::android::Format, config: &AppConfig) -> bool {
+    format == crate::android::Format::Dmg
+        || config.installer.as_ref().is_some_and(|installer| {
+            installer
+                .desktop
+                .macos
+                .as_ref()
+                .and_then(|macos| macos.format.as_deref())
+                == Some("dmg")
+        })
+}
+
+fn write_deb(
+    options: &PackageOptions<'_>,
+    config: &AppConfig,
+    dir: &Path,
+    name: &str,
+    id: &str,
+    executable: &str,
+    version: &str,
+) -> anyhow::Result<PathBuf> {
+    let installer = config.installer.as_ref();
+    let cli = installer
+        .and_then(|installer| installer.desktop.cli.as_ref())
+        .and_then(|cli| cli.name.clone())
+        .unwrap_or_else(|| executable.to_owned());
+    let desktop_id = installer
+        .and_then(|installer| installer.desktop.ubuntu.as_ref())
+        .and_then(|ubuntu| ubuntu.integrate_desktop.as_ref())
+        .and_then(|desktop| desktop.desktop_file_id.clone())
+        .unwrap_or_else(|| format!("{id}.desktop"));
+    let apt = installer
+        .and_then(|installer| installer.desktop.ubuntu.as_ref())
+        .and_then(|ubuntu| ubuntu.apt_repo.as_ref())
+        .is_some_and(|repo| repo.enabled);
+    let cli_bytes = fs::read(dir.join(executable))
+        .with_context(|| format!("read {}", dir.join(executable).display()))?;
+    let desktop_entry = fs::read_to_string(dir.join(format!("{id}.desktop")))
+        .with_context(|| format!("read {id}.desktop"))?;
+    let icon_path = dir.join(format!("{id}.png"));
+    let icon = icon_path
+        .is_file()
+        .then(|| fs::read(&icon_path).map(|bytes| (format!("{id}.png"), bytes)))
+        .transpose()?;
+    let spec = crate::deb::DebSpec {
+        package: crate::deb::package_name(id),
+        version: version.replace('_', "-"),
+        architecture: crate::deb::host_architecture().into(),
+        maintainer: format!("{name} <{id}@localhost>"),
+        description: name.into(),
+        cli,
+        cli_bytes,
+        desktop_id,
+        desktop_entry,
+        icon,
+        apt_packages: apt,
+    };
+    crate::deb::write(options.out, &spec)
+}
+
+fn write_dmg(
+    options: &PackageOptions<'_>,
+    config: &AppConfig,
+    app: &Path,
+    name: &str,
+) -> anyhow::Result<PathBuf> {
+    let mut layout = crate::macos::DmgLayout::new(name);
+    if let Some(dmg) = config
+        .installer
+        .as_ref()
+        .and_then(|installer| installer.desktop.macos.as_ref())
+        .and_then(|macos| macos.dmg.as_ref())
+    {
+        if let Some([width, height]) = dmg.window_size {
+            layout.window_size = (width, height);
+        }
+        if let Some([x, y]) = dmg.app_icon_pos {
+            layout.app_icon_pos = (x, y);
+        }
+        if let Some([x, y]) = dmg.applications_link_pos {
+            layout.applications_link_pos = (x, y);
+        }
+        if let Some(background) = &dmg.background {
+            layout.background = Some(config_dir(options.entry).join(background));
+        }
+    }
+    let stage = options.out.join(format!(".{name}-dmg"));
+    crate::macos::stage(&stage, app, &layout)?;
+    let image = options.out.join(format!("{name}.dmg"));
+    crate::macos::create_image(&stage, &layout, &image)?;
+    let _ = fs::remove_dir_all(&stage);
+    Ok(image)
+}
+
 /// A directory `<out>/<name>`: the release runner as `<executable>`, the
 /// bundle and assets in `flow/` (where the runner looks, next to itself),
 /// `flow/app.json` (the window's title, the application id, the app's
@@ -2156,6 +2265,11 @@ fn package_linux(
             }
         }
         _ => {}
+    }
+    if wants_deb(options.format, config) {
+        let step = ui::Step::start(format!("making the .deb of {name}"));
+        let deb = write_deb(options, config, &dir, name, id, executable, version)?;
+        step.done(format!("packaged {}", ui::path(&deb)));
     }
     if options.run {
         let exe = dir.join(executable);
@@ -2351,7 +2465,16 @@ fn package_macos(
         options.out,
         &macos_update_platforms(options.arch),
     )?;
-    step.done(format!("packaged {}", ui::path(&app)));
+    if wants_dmg(options.format, config) {
+        let image = write_dmg(options, config, &app, name)?;
+        step.done(format!(
+            "packaged {} and {}",
+            ui::path(&app),
+            ui::path(&image)
+        ));
+    } else {
+        step.done(format!("packaged {}", ui::path(&app)));
+    }
     if options.run {
         let status = Command::new("open")
             .arg(&app)

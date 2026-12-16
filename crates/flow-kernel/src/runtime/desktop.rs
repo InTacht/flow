@@ -204,6 +204,176 @@ impl Application {
             ApplicationEvent::LastWindowClosed => last_window_closed(listener, &sys, cx),
         }
     }
+
+    /// Moves this app's bundle into `/Applications`, or into `~/Applications`
+    /// when `allowUserApplications` is set and the system folder cannot take
+    /// it. `bundle` is the `.app` directory. A bundle that is already in one
+    /// of those folders stays there. Resolves with the bundle's path.
+    /// Rejects with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off macOS.
+    pub(crate) async fn move_to_applications(
+        options: Option<MoveApplications>,
+    ) -> Result<String, JsError> {
+        let options = options.unwrap_or_default();
+        let bundle = options.bundle.ok_or_else(|| {
+            JsError::Error("moveToApplications(): pass the app bundle's path".into())
+        })?;
+        let system = std::path::PathBuf::from("/Applications");
+        let user = std::env::var_os("HOME")
+            .map(|home| std::path::PathBuf::from(home).join("Applications"));
+        crate::desktop::lifecycle::move_to_applications(
+            std::env::consts::OS,
+            std::path::Path::new(&bundle),
+            &system,
+            user.as_deref(),
+            options.allow_user_applications.unwrap_or(false),
+        )
+        .map(|path| path.display().to_string())
+        .map_err(unavailable)
+    }
+
+    /// Points `~/.local/bin/<name>` at `target` (an absolute path of the
+    /// program). A second call with the same target does nothing. Rejects
+    /// with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off macOS and Linux.
+    pub(crate) fn install_cli_symlink(name: String, target: String) -> Result<String, JsError> {
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| JsError::Error("installCliSymlink(): HOME is not set".into()))?;
+        let bin = std::path::PathBuf::from(home).join(".local/bin");
+        crate::desktop::lifecycle::install_cli_symlink(
+            std::env::consts::OS,
+            &bin,
+            &name,
+            std::path::Path::new(&target),
+        )
+        .map(|path| path.display().to_string())
+        .map_err(unavailable)
+    }
+
+    /// Turns the app's login item on or off, as `setLaunchAtLogin` does.
+    /// Rejects with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` on iOS, Android,
+    /// and the web, and with the same errors as `setLaunchAtLogin` when the
+    /// system refuses.
+    pub(crate) async fn set_login_item(enabled: bool) -> Result<(), JsError> {
+        if !crate::desktop::lifecycle::login_item_supported(std::env::consts::OS) {
+            return Err(unavailable(String::from(
+                "setLoginItem() is available on macOS, Windows, and Linux",
+            )));
+        }
+        crate::element::desktop::set_launch_at_login(enabled)
+            .await
+            .map_err(launch_at_login_error)
+    }
+
+    /// Moves the file or directory at `path` to the trash. Resolves with
+    /// the path the platform reports, or `null` when it reports none.
+    /// Rejects with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off the desktops,
+    /// and with the platform's message when the item cannot be moved.
+    pub(crate) async fn move_to_trash(path: String) -> Result<Option<String>, JsError> {
+        if !crate::desktop::lifecycle::trash_supported(std::env::consts::OS) {
+            return Err(unavailable(String::from(
+                "moveToTrash() is available on macOS, Windows, and Linux",
+            )));
+        }
+        match crate::element::move_to_trash(path).await {
+            Ok(trashed) => Ok(trashed.map(|path| path.display().to_string())),
+            Err(message) => Err(JsError::Error(message)),
+        }
+    }
+
+    /// Registers this app for the current user: a desktop entry under
+    /// `XDG_DATA_HOME/applications`, a hicolor icon when `iconPng` is set,
+    /// a symlink at `~/.local/bin/<cliName>`, and a `systemd --user` unit
+    /// when `systemdUserService` is set. A second call rewrites the same
+    /// files. Rejects with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` off Linux.
+    pub(crate) fn integrate_desktop(options: DesktopIntegrate) -> Result<Vec<String>, JsError> {
+        let (spec, roots) = desktop_paths(options)?;
+        crate::desktop::integrate::apply(std::env::consts::OS, &spec, &roots)
+            .map(|paths| {
+                paths
+                    .iter()
+                    .map(|path| path.display().to_string())
+                    .collect()
+            })
+            .map_err(unavailable)
+    }
+
+    /// Removes the files `integrateDesktop` wrote. Missing files are not an
+    /// error. `purge` also removes `XDG_DATA_HOME/<appId>`.
+    pub(crate) fn uninstall_desktop(
+        options: DesktopIntegrate,
+        purge: Option<bool>,
+    ) -> Result<(), JsError> {
+        let (spec, roots) = desktop_paths(options)?;
+        let result = if purge.unwrap_or(false) {
+            crate::desktop::integrate::purge(std::env::consts::OS, &spec, &roots)
+        } else {
+            crate::desktop::integrate::uninstall(std::env::consts::OS, &spec, &roots)
+        };
+        result.map_err(unavailable)
+    }
+}
+
+fn unavailable(message: String) -> JsError {
+    JsError::Error(message).with_code(codes::UNAVAILABLE)
+}
+
+fn desktop_paths(
+    options: DesktopIntegrate,
+) -> Result<
+    (
+        crate::desktop::integrate::Spec,
+        crate::desktop::integrate::Roots,
+    ),
+    JsError,
+> {
+    let home = std::env::var_os("HOME")
+        .ok_or_else(|| JsError::Error("integrateDesktop(): HOME is not set".into()))?;
+    let data = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from);
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from);
+    let roots = crate::desktop::integrate::Roots::under(
+        std::path::Path::new(&home),
+        data.as_deref(),
+        config.as_deref(),
+    );
+    let spec = crate::desktop::integrate::Spec {
+        app_id: options.app_id,
+        name: options.name,
+        exec: std::path::PathBuf::from(options.exec),
+        cli_name: options.cli_name,
+        desktop_file_id: options.desktop_file_id,
+        systemd_user_service: options.systemd_user_service.unwrap_or(false),
+        icon_png: options.icon_png,
+    };
+    Ok((spec, roots))
+}
+
+/// `moveToApplications` options.
+#[derive(Debug, Clone, Default, JsObject)]
+#[non_exhaustive]
+pub(crate) struct MoveApplications {
+    /// The `.app` bundle to move.
+    pub(crate) bundle: Option<String>,
+    /// `~/Applications` is used when `/Applications` cannot take the bundle.
+    pub(crate) allow_user_applications: Option<bool>,
+}
+
+/// `integrateDesktop` and `uninstallDesktop` options.
+#[derive(Debug, Clone, Default, JsObject)]
+#[non_exhaustive]
+pub(crate) struct DesktopIntegrate {
+    /// Application id (`com.example.app`).
+    pub(crate) app_id: String,
+    /// Menu name.
+    pub(crate) name: String,
+    /// Absolute path of the program.
+    pub(crate) exec: String,
+    /// Command name linked from `~/.local/bin`.
+    pub(crate) cli_name: Option<String>,
+    /// Desktop file name, ending in `.desktop`.
+    pub(crate) desktop_file_id: Option<String>,
+    /// Write a `systemd --user` unit.
+    pub(crate) systemd_user_service: Option<bool>,
+    /// PNG bytes of the hicolor icon.
+    pub(crate) icon_png: Option<Vec<u8>>,
 }
 
 fn second_instance(listener: Callback<Payload, Settles>, sys: &System, cx: CallCx<'_>) -> Stop {

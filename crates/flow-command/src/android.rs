@@ -317,6 +317,10 @@ pub(crate) enum Format {
     /// Linux: a Flatpak manifest (Flathub) and, with `flatpak-builder`, a
     /// `.flatpak` bundle, besides the directory and `.tar.gz`.
     Flatpak,
+    /// Linux: an Ubuntu `.deb`, besides the directory and `.tar.gz`.
+    Deb,
+    /// macOS: a disk image of the `.app`, with an Applications link.
+    Dmg,
     /// Windows: an MSIX package, for the Microsoft Store (`msix.rs`).
     Msix,
 }
@@ -328,12 +332,19 @@ impl Format {
             Format::Aab => "aab",
             Format::Appimage => "AppImage",
             Format::Flatpak => "flatpak",
+            Format::Deb => "deb",
+            Format::Dmg => "dmg",
             Format::Msix => "msix",
         }
     }
 
     /// A Linux format (`--target linux`).
     pub(crate) fn is_linux(self) -> bool {
+        matches!(self, Format::Appimage | Format::Flatpak | Format::Deb)
+    }
+
+    /// An extra Linux image that is not launched with `--run`.
+    pub(crate) fn blocks_run(self) -> bool {
         matches!(self, Format::Appimage | Format::Flatpak)
     }
 }

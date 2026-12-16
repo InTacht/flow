@@ -151,6 +151,46 @@ fn executable(_: &fs::Metadata) -> bool {
     false
 }
 
+/// Replaces `path` with `new_bytes` and keeps the previous bytes at
+/// `<name>.prev`. The new bytes land in `<name>.next` and are renamed over
+/// `path`, so a reader sees the old file or the new one.
+pub fn swap_binary(path: &Path, new_bytes: &[u8]) -> Result<(), Error> {
+    let prev = sibling(path, "prev");
+    if path.exists() {
+        fs::copy(path, &prev)?;
+    }
+    let next = sibling(path, "next");
+    fs::write(&next, new_bytes)?;
+    fs::rename(&next, path).inspect_err(|_| {
+        let _ = fs::remove_file(&next);
+    })?;
+    Ok(())
+}
+
+/// Puts `<name>.prev` back at `path`. The bytes just replaced move to
+/// `<name>.failed`. Fails when there is no previous file.
+pub fn rollback_binary(path: &Path) -> Result<(), Error> {
+    let prev = sibling(path, "prev");
+    if !prev.is_file() {
+        return Err(Error::Install(format!(
+            "no previous binary at {}",
+            prev.display()
+        )));
+    }
+    if path.exists() {
+        let failed = sibling(path, "failed");
+        let _ = fs::remove_file(&failed);
+        fs::rename(path, &failed)?;
+    }
+    fs::rename(&prev, path)?;
+    Ok(())
+}
+
+fn sibling(path: &Path, suffix: &str) -> std::path::PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{name}.{suffix}"))
+}
+
 /// A writer that hashes what it passes on.
 struct Hashing<W> {
     inner: W,
@@ -267,6 +307,32 @@ mod tests {
         base(&new, &mut other).unwrap();
         assert!(apply(&other, &patch[..], io::sink(), &result_sha).is_err());
         assert!(apply(&reference, &patch[..], io::sink(), "00").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_binary_patch_swaps_and_rolls_back() {
+        let dir = scratch("binary");
+        let path = dir.join("app");
+        fs::write(&path, b"version-1-binary").unwrap();
+        let next = b"version-2-binary-with-more";
+        let mut patch = Vec::new();
+        make(b"version-1-binary", next, &mut patch).unwrap();
+        let hash = {
+            let mut hasher = Sha256::new();
+            hasher.update(next);
+            crate::hex(&hasher.finalize())
+        };
+        let mut applied = Vec::new();
+        apply(b"version-1-binary", &patch[..], &mut applied, &hash).unwrap();
+        assert_eq!(applied, next);
+        swap_binary(&path, &applied).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), next);
+        assert_eq!(fs::read(dir.join("app.prev")).unwrap(), b"version-1-binary");
+        rollback_binary(&path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"version-1-binary");
+        assert!(!dir.join("app.prev").exists());
+        assert_eq!(fs::read(dir.join("app.failed")).unwrap(), next);
         let _ = fs::remove_dir_all(dir);
     }
 }

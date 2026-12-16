@@ -370,10 +370,23 @@ impl Updater {
             host.is_some_and(|host| host.runs_packages()),
         )
     }
+
+    /// The update this view shows. Hold the object: `status`, `tier`,
+    /// `progress`, `verification`, and `trial` read the latest values, and
+    /// `checkForUpdates`, `downloadAndApply`, `applyOnQuit`,
+    /// `openStoreUpdate`, and `rollbackNow` change them. Tier 1 refuses a
+    /// payload that is not JS and assets. A native ABI mismatch sets
+    /// `status` to `store_required` and `tier` to `store_redirect` on iOS
+    /// or `play_inapp` on Android.
+    pub(crate) fn use_updater() -> UpdaterHook {
+        UpdaterHook::new()
+    }
 }
 
+mod hook;
 mod prompt;
 
+use hook::UpdaterHook;
 pub use prompt::{UpdatePrompt, UpdatePromptOptions, prompt_for_update, set_update_presenter};
 
 /// Why no package can be downloaded.

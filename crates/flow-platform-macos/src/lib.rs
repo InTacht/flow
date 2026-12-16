@@ -42,6 +42,7 @@ mod image;
 mod input;
 mod keyboard;
 mod keymap;
+mod lifecycle;
 mod login_item;
 mod mount;
 mod native;
@@ -86,6 +87,7 @@ pub use crate::{
         set_components, set_ui_sets,
     },
     image::AssetBase,
+    lifecycle::{install_cli_symlink, login_item_supported, move_to_applications},
     native::{ComponentContext, ComponentFactory, Components, NativeComponent},
     text::CoreTextEngine,
 };

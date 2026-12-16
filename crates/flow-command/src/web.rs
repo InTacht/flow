@@ -52,6 +52,7 @@ use crate::{
 mod compress;
 mod prune;
 mod split;
+mod sw;
 
 pub(crate) use prune::without_unused_part_gates;
 
@@ -301,7 +302,7 @@ pub(crate) fn package(
     if let Some(base) = &base {
         app["base"] = base.as_str().into();
     }
-    let html = page(&PageParts {
+    let mut html = page(&PageParts {
         name,
         appearance,
         base: base.as_deref(),
@@ -329,6 +330,27 @@ pub(crate) fn package(
         prefetch: &prefetch,
         start: &start,
     });
+    if service_worker_enabled(config) {
+        let boot = service_worker_boot_ms(config);
+        let urls = [site.module(&js), wasm.clone(), code.clone(), style.clone()];
+        let mut stored = Vec::new();
+        for url in urls {
+            if let Some(bytes) = read_site_file(&dir, base.as_deref(), &url) {
+                stored.push((url, bytes));
+            }
+        }
+        let files: Vec<(&str, &[u8])> = stored
+            .iter()
+            .map(|(url, bytes)| (url.as_str(), bytes.as_slice()))
+            .collect();
+        fs::write(dir.join("sw.js"), sw::service_worker(&files, boot))?;
+        fs::write(dir.join("flow-sw-register.js"), sw::register_script(boot))?;
+        html = html.replacen(
+            "</body>",
+            "<script src=\"flow-sw-register.js\"></script>\n</body>",
+            1,
+        );
+    }
     fs::write(dir.join("index.html"), html)?;
     // What static hosts send browsers that accept it (`.br`, `.gz`).
     compress::precompress(&dir)?;
@@ -355,6 +377,40 @@ pub(crate) fn package(
         serve(&dir, base.as_deref().unwrap_or("/"))?;
     }
     Ok(())
+}
+
+fn service_worker_enabled(config: &AppConfig) -> bool {
+    let pwa = config
+        .installer
+        .as_ref()
+        .is_some_and(|installer| installer.web.pwa);
+    let swap = config
+        .updater
+        .as_ref()
+        .and_then(|updater| updater.web.as_ref())
+        .is_some_and(|web| web.service_worker_atomic_swap);
+    pwa || swap
+}
+
+fn service_worker_boot_ms(config: &AppConfig) -> u32 {
+    config
+        .updater
+        .as_ref()
+        .and_then(|updater| updater.web.as_ref())
+        .and_then(|web| web.boot_guard_seconds)
+        .map(|seconds| seconds.saturating_mul(1000))
+        .unwrap_or(sw::BOOT_GUARD_MS)
+}
+
+fn read_site_file(dir: &Path, base: Option<&str>, url: &str) -> Option<Vec<u8>> {
+    let rel = match base {
+        Some(base) => url.strip_prefix(base)?,
+        None => url.trim_start_matches("./"),
+    };
+    if rel.contains("://") {
+        return None;
+    }
+    fs::read(dir.join(rel)).ok()
 }
 
 /// The page's entry for side module `side`, published at `url` (its
