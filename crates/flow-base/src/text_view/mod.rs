@@ -13,6 +13,7 @@ mod markdown;
 mod math;
 mod parts;
 mod selection;
+mod stream;
 mod tex_text;
 mod view;
 
@@ -32,6 +33,7 @@ pub use self::{
     },
     parts::{PartStyle, TextViewClasses, TextViewPart, TextViewParts, TextViewStyles},
     selection::{TextSelectionFormat, TextSelectionOptions},
+    stream::{MarkdownStream, MarkdownStreamController, MarkdownStreamProps, markdown_stream},
     view::{
         CodeHighlighter, TextView, TextViewApi, TextViewCodeAction, TextViewCodeActionEvent,
         TextViewElement, TextViewEvent, TextViewLinkPressEvent, TextViewLinks, TextViewMath,

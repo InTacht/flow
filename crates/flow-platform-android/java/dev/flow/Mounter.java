@@ -489,6 +489,14 @@ final class Mounter {
                         copyAt[i] = b.getInt();
                         copyTexts[i] = (String) objects[b.getInt()];
                     }
+                    int spanIds = b.getInt();
+                    int[] spanRanges = new int[spanIds * 2];
+                    String[] spanTestIds = spanIds == 0 ? new String[0] : new String[spanIds];
+                    for (int i = 0; i < spanIds; i++) {
+                        spanRanges[i * 2] = b.getInt();
+                        spanRanges[i * 2 + 1] = b.getInt();
+                        spanTestIds[i] = (String) objects[b.getInt()];
+                    }
                     if (v instanceof TextBox) {
                         TextBox t = (TextBox) v;
                         t.setCopyTexts(copyAt, copyTexts);
@@ -496,6 +504,7 @@ final class Mounter {
                         t.setLayout((Layout) layout, x * density, y * density, w * density, h * density);
                         t.recolor(uniform, uniformColor, effects.get(t.id));
                         t.setLinks(linkData, linkEvents);
+                        t.setSpanTestIds(spanRanges, spanTestIds);
                         if (links > 0 && t.press == null) t.press = new Pressable(t, this, t.id);
                         t.setClickable(links > 0 || (t.press != null && t.press.ownWanted()));
                     }

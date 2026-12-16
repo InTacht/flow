@@ -141,6 +141,17 @@ pub trait Api: Sized + 'static {
 pub struct Methods {
     specs: fn(&mut TsTypes) -> Vec<MethodSpec>,
     refs: super::ClassRefs,
+    /// `std::any::type_name` of the API. A name ending in `Controller` is
+    /// the ref's TypeScript name (`MarkdownStreamController`).
+    api: fn() -> &'static str,
+}
+
+fn no_api() -> &'static str {
+    ""
+}
+
+fn type_name_of<A>() -> &'static str {
+    std::any::type_name::<A>()
 }
 
 impl Methods {
@@ -148,6 +159,7 @@ impl Methods {
     pub const NONE: Self = Self {
         specs: |_| Vec::new(),
         refs: |_| {},
+        api: no_api,
     };
 
     /// Those of `A`.
@@ -159,6 +171,7 @@ impl Methods {
                     (m.refs)(out);
                 }
             },
+            api: type_name_of::<A>,
         }
     }
 }
@@ -401,6 +414,20 @@ pub struct ComponentSpec {
     /// Its props are generic over `T`, the type of the rows one takes
     /// (`#[props(generic)]`), as a component with [`super::Items`] is.
     pub generic: bool,
+    /// The TypeScript name of its ref (`ExportRef`, or the API type when
+    /// that type's name ends in `Controller`).
+    pub ref_name: String,
+}
+
+/// The ref interface: `{Export}Ref`, or the API type's own name when it
+/// ends in `Controller` (`MarkdownStreamController`).
+fn ref_interface(export: &str, api: &str) -> String {
+    let short = api.rsplit("::").next().unwrap_or("");
+    if short.ends_with("Controller") {
+        short.to_owned()
+    } else {
+        format!("{export}Ref")
+    }
 }
 
 /// The props JS sets on a component's host as on a view (TSX's
@@ -452,6 +479,7 @@ impl ComponentSpec {
             name_of::<C>(),
             C::DOC,
             (C::Props::spec, C::Event::spec, C::METHODS.specs),
+            (C::METHODS.api)(),
             C::Props::LAZY_CHILDREN,
             C::Props::GENERIC,
         )
@@ -463,6 +491,7 @@ impl ComponentSpec {
         name: &'static str,
         doc: &'static str,
         (props, events, methods): Specs,
+        api: &'static str,
         lazy_children: bool,
         generic: bool,
     ) -> Self {
@@ -470,9 +499,11 @@ impl ComponentSpec {
         let props = props(&mut types);
         let events = events(&mut types);
         let methods = methods(&mut types);
+        let export = export_name(name).to_owned();
         Self {
             name,
-            export: export_name(name).to_owned(),
+            ref_name: ref_interface(&export, api),
+            export,
             doc,
             props,
             events,
@@ -1772,8 +1803,9 @@ pub fn declarations(registry: &Registry, omit: &[&str]) -> String {
         if !spec.methods.is_empty() {
             let _ = write!(
                 out,
-                "/** The ref of `{0}`: its methods. */\nexport interface {0}Ref {{\n  /** The component's host node. */\n  readonly node: ViewRef;\n",
-                spec.export
+                "/** The ref of `{export}`: its methods. */\nexport interface {name} {{\n  /** The component's host node. */\n  readonly node: ViewRef;\n",
+                export = spec.export,
+                name = spec.ref_name,
             );
             for m in &spec.methods {
                 doc(&mut out, "  ", m.doc);
@@ -1791,7 +1823,15 @@ pub fn declarations(registry: &Registry, omit: &[&str]) -> String {
                 };
                 let _ = writeln!(out, "  {}({params}): {returns};", m.name);
             }
-            out.push_str("}\n\n");
+            out.push_str("}\n");
+            if spec.ref_name != format!("{}Ref", spec.export) {
+                let _ = writeln!(
+                    out,
+                    "\n/** The ref of `{0}`. */\nexport type {0}Ref = {1};\n",
+                    spec.export, spec.ref_name
+                );
+            }
+            out.push('\n');
         }
         let _ = writeln!(
             out,
@@ -1799,11 +1839,7 @@ pub fn declarations(registry: &Registry, omit: &[&str]) -> String {
             spec.export
         );
         if !spec.methods.is_empty() {
-            let _ = writeln!(
-                out,
-                "  ref?: {0}Ref | ((ref: {0}Ref) => void);",
-                spec.export
-            );
+            let _ = writeln!(out, "  ref?: {0} | ((ref: {0}) => void);", spec.ref_name);
         }
         for p in spec.props.iter().filter(|p| p.kind != PropKind::Items) {
             doc(&mut out, "  ", p.doc);

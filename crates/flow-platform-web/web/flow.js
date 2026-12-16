@@ -3097,6 +3097,8 @@ class Player {
       if (span.style.left !== left) span.style.left = left;
       if (span.style.top !== top) span.style.top = top;
       if (span.firstChild.data !== text) span.firstChild.data = text;
+      if (runs[i][7]) span.dataset.testid = runs[i][7];
+      else delete span.dataset.testid;
       span._start = start;
       span._run = i;
       if (after) span._after = after;
@@ -3151,6 +3153,7 @@ class Player {
       span.className = name ? `flow-run ${name}` : "flow-run";
       span.style.cssText = `left:${cx + x}px;top:${cy + y}px`;
       fillRun(span, text, parts, spans);
+      if (runs[i][7]) span.dataset.testid = runs[i][7];
       // Where its characters are in the text (UTF-16, as JS strings).
       span._start = start;
       // Which run it is (attachments' copy texts name it).

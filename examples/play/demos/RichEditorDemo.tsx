@@ -5,6 +5,7 @@ import {
   RichEditorPlugin,
   type RichCommand,
   type RichEditorSession,
+  Details,
   StarterKit,
   TableKit,
   command,
@@ -59,7 +60,7 @@ Drag to select past the editor's edge and the document scrolls along. The zoom b
 ---
 
 \`\`\`
-const editor = createRichEditor({ extensions: [StarterKit] });
+const editor = createRichEditor({ extensions: [StarterKit, Details] });
 \`\`\`
 `;
 
@@ -206,6 +207,7 @@ function Toolbar(props: { editor: RichEditorSession; revision: number; link: Lin
         <IconButton icon="list-indent-increase" label="Indent" disabled={!can(indent)} onPress={() => run(indent)} />
       </View>
       <IconButton icon="minus" label="Divider" disabled={!can(command("setHorizontalRule"))} onPress={() => run(command("setHorizontalRule"))} />
+      <IconButton icon="chevron-right" label="Details" disabled={!can(command("toggleDetails"))} onPress={() => run(command("toggleDetails"))} />
       <ToolbarSeparator />
       <IconButton icon="table" label="Insert table" short="Table" disabled={!can(INSERT_TABLE)} onPress={() => run(INSERT_TABLE)} />
       <If when={on("table")}>
@@ -296,14 +298,14 @@ function longDocument(sections: number): string {
 }
 
 function LongDocument() {
-  const editor = createRichEditor({ extensions: [StarterKit, TableKit], content: longDocument(150), format: "markdown" });
+  const editor = createRichEditor({ extensions: [StarterKit, Details, TableKit], content: longDocument(150), format: "markdown" });
   return <RichEditor testID="long-editor" editor={editor} accessibilityLabel="Long document" style={{ flex: 1 }} classes={richEditorClasses} />;
 }
 
 export function RichEditorDemo() {
   // Mod-K opens the link field, as in most editors.
   const keys = new RichEditorPlugin("linkKey");
-  const editor = createRichEditor({ extensions: [StarterKit, TableKit], plugins: [keys], content: DOC, format: "markdown" });
+  const editor = createRichEditor({ extensions: [StarterKit, Details, TableKit], plugins: [keys], content: DOC, format: "markdown" });
   const revision = signal(editor.revision);
   const source = signal(editor.getMarkdown());
   const text = signal(editor.getText());

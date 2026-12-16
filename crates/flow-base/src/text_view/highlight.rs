@@ -58,6 +58,11 @@ mod syntect_highlighter {
     /// How many blocks are remembered: more than a long reply holds.
     const CACHE_SIZE: usize = 64;
 
+    /// Lines between syntect checkpoints in a fenced block. Appending to a
+    /// long fence re-parses the open tail chunk, not the lines before the
+    /// last checkpoint.
+    const CHUNK_LINES: usize = 64;
+
     /// The parsing a block may cost on the engine thread, in nanoseconds.
     const BUDGET: f64 = 2_000_000.0;
 
@@ -192,6 +197,8 @@ mod syntect_highlighter {
         /// Where the last line starts, and the parser there: a block that
         /// grew past it is parsed on from it.
         resume: Option<(usize, Parse)>,
+        /// Parser state at the start of each 64-line chunk.
+        checkpoints: Vec<(usize, Parse)>,
     }
 
     impl Cache {
@@ -213,19 +220,48 @@ mod syntect_highlighter {
                 .map(|(_, rate)| *rate)
         }
 
-        /// The parsing of `code`: on from the entry whose code up to its
-        /// last line starts it (the longest, if several do), else from its
-        /// start.
+        /// The parsing of `code`: on from the latest checkpoint or last
+        /// line whose prefix `code` still shares, else from its start.
         fn job(&self, syntax: &'static SyntaxReference, code: &str) -> Job {
-            let grown = self
-                .entries
-                .iter()
-                .filter(|e| e.syntax == syntax.name)
-                .filter_map(|e| {
-                    let (at, parse) = e.resume.as_ref()?;
-                    code.starts_with(&e.code[..*at]).then_some((e, *at, parse))
-                })
-                .max_by_key(|(_, at, ..)| *at);
+            let mut best: Option<(usize, usize)> = None;
+            for (i, entry) in self.entries.iter().enumerate() {
+                if entry.syntax != syntax.name {
+                    continue;
+                }
+                let mut offer = |at: usize| {
+                    if at <= entry.code.len()
+                        && code.starts_with(&entry.code[..at])
+                        && best.is_none_or(|(_, prev)| at > prev)
+                    {
+                        best = Some((i, at));
+                    }
+                };
+                if let Some((at, _)) = entry.resume {
+                    offer(at);
+                }
+                for (at, _) in &entry.checkpoints {
+                    if *at > 0 {
+                        offer(*at);
+                    }
+                }
+            }
+            let grown = best.map(|(i, at)| {
+                let entry = &self.entries[i];
+                let parse = entry
+                    .resume
+                    .as_ref()
+                    .filter(|(offset, _)| *offset == at)
+                    .map(|(_, parse)| parse)
+                    .or_else(|| {
+                        entry
+                            .checkpoints
+                            .iter()
+                            .find(|(offset, _)| *offset == at)
+                            .map(|(_, parse)| parse)
+                    })
+                    .expect("a resume or checkpoint at the chosen offset");
+                (entry, at, parse)
+            });
             match grown {
                 Some((entry, at, parse)) => {
                     let mut tokens: Tokens = entry
@@ -244,6 +280,12 @@ mod syntect_highlighter {
                         parse: parse.clone(),
                         tokens,
                         resume: None,
+                        checkpoints: entry
+                            .checkpoints
+                            .iter()
+                            .filter(|(offset, _)| *offset <= at)
+                            .cloned()
+                            .collect(),
                         took: 0.0,
                     }
                 }
@@ -254,6 +296,7 @@ mod syntect_highlighter {
                     parse: Parse::new(syntax),
                     tokens: Tokens::new(),
                     resume: None,
+                    checkpoints: Vec::new(),
                     took: 0.0,
                 },
             }
@@ -282,6 +325,7 @@ mod syntect_highlighter {
                 code: job.code,
                 tokens: job.tokens,
                 resume: job.resume,
+                checkpoints: job.checkpoints,
             });
         }
     }
@@ -295,6 +339,7 @@ mod syntect_highlighter {
         parse: Parse,
         tokens: Tokens,
         resume: Option<(usize, Parse)>,
+        checkpoints: Vec<(usize, Parse)>,
         /// Nanoseconds it took.
         took: f64,
     }
@@ -304,8 +349,17 @@ mod syntect_highlighter {
             let start = Instant::now();
             let set = syntaxes();
             let mut offset = self.from;
+            let mut line_index = self.code[..self.from]
+                .bytes()
+                .filter(|b| *b == b'\n')
+                .count();
             let mut lines = LinesWithEndings::from(&self.code[self.from..]).peekable();
             while let Some(line) = lines.next() {
+                if line_index.is_multiple_of(CHUNK_LINES)
+                    && self.checkpoints.last().is_none_or(|(at, _)| *at != offset)
+                {
+                    self.checkpoints.push((offset, self.parse.clone()));
+                }
                 if lines.peek().is_none() {
                     self.resume = Some((offset, self.parse.clone()));
                 }
@@ -324,6 +378,7 @@ mod syntect_highlighter {
                     push(&mut self.tokens, range, &self.code, scopes);
                 }
                 offset += line.len();
+                line_index += 1;
             }
             self.took = start.elapsed().as_nanos() as f64;
         }
@@ -422,6 +477,36 @@ mod syntect_highlighter {
             assert!(tokens("no-such-language", "let x = 1").is_empty());
             assert!(tokens("", "let x = 1").is_empty());
             assert!(tokens("text", "let x = 1").is_empty());
+        }
+
+        #[test]
+        fn a_long_fence_keeps_checkpoints_and_reparses_the_tail_chunk() {
+            let mut code = String::from("fn main() {\n");
+            for i in 0..80 {
+                code.push_str(&format!("    let v{i} = {i};\n"));
+            }
+            let _ = tokens("rust", &code);
+            let syntax = find_syntax("rust").unwrap();
+            let mut changed = code.clone();
+            // A line inside the last 64-line chunk, past its checkpoint.
+            let needle = "    let v70 = 70;\n";
+            let at = changed.find(needle).unwrap();
+            changed.replace_range(at..at + needle.len(), "    let v70 = 71;\n");
+            let job = lock().job(syntax, &changed);
+            assert!(job.from > 0, "the prefix checkpoint still applies");
+            let lines_before = changed[..job.from].bytes().filter(|b| *b == b'\n').count();
+            assert!(lines_before <= 70);
+            assert!(70 - lines_before < CHUNK_LINES);
+            let mut fresh = Cache {
+                entries: Vec::new(),
+                rates: Vec::new(),
+            }
+            .job(syntax, &changed);
+            fresh.run();
+            let mut job = job;
+            job.run();
+            assert_eq!(job.tokens, fresh.tokens);
+            assert!(!job.checkpoints.is_empty());
         }
 
         #[test]

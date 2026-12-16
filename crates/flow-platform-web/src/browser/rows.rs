@@ -107,12 +107,36 @@ impl Rows {
             let items = args.index(1)?;
             let factory = args.index(2)?;
             let key_fn = args.index(3)?;
-            let length = items.length()?.unwrap_or(0);
+            let source = is_source(&items);
+            let length = if source {
+                source_count(&items)?
+            } else {
+                items.length()?.unwrap_or(0)
+            };
+            if source
+                && source_changes(&items)?.is_empty()
+                && old.iter().flatten().count() == length
+            {
+                for row in old.iter_mut() {
+                    if let Some(row) = row.take() {
+                        next.push(row);
+                    }
+                }
+                return Value::array(
+                    next.iter()
+                        .map(|row| row.value.get("output"))
+                        .collect::<Result<Vec<_>, _>>()?,
+                );
+            }
             if length > 1_000_000 {
                 return Err(PropError("row count exceeds traversal limit".into()));
             }
             for index in 0..length {
-                let item = items.index(index)?;
+                let item = if source {
+                    source_get(&items, index)?
+                } else {
+                    items.index(index)?
+                };
                 let position = Value::number(index as f64);
                 let key_value = if key_fn.kind() == 6 {
                     key_fn.call(&Value(0), &Value::array([item.clone(), position.clone()])?)?
@@ -165,4 +189,39 @@ impl Rows {
         self.lists.borrow_mut()[id] = Some(next);
         result
     }
+}
+
+fn is_source(items: &Value) -> bool {
+    if items.length().ok().flatten().is_some() {
+        return false;
+    }
+    let Ok(get) = items.get("get") else {
+        return false;
+    };
+    let Ok(count) = items.get("count") else {
+        return false;
+    };
+    get.kind() == 6 && count.as_number().is_some()
+}
+
+fn source_count(items: &Value) -> Result<usize, flow_kernel::element::PropError> {
+    let count = items.get("count")?;
+    Ok(count.as_number().unwrap_or(0.0).max(0.0) as usize)
+}
+
+fn source_get(items: &Value, index: usize) -> Result<Value, flow_kernel::element::PropError> {
+    let get = items.get("get")?;
+    get.call(&Value(0), &Value::array([Value::number(index as f64)])?)
+}
+
+fn source_changes(items: &Value) -> Result<Vec<Value>, flow_kernel::element::PropError> {
+    let Ok(take) = items.get("takeChanges") else {
+        return Ok(Vec::new());
+    };
+    if take.kind() != 6 {
+        return Ok(Vec::new());
+    }
+    let list = take.call(&Value(0), &Value::array([])?)?;
+    let n = list.length()?.unwrap_or(0);
+    (0..n).map(|i| list.index(i)).collect()
 }

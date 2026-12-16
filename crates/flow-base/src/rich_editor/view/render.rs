@@ -338,18 +338,69 @@ fn bubble_menu(rv: Rv) -> impl IntoElement {
     )
 }
 
+/// A press on a summary toggles the details block that holds it.
+fn toggle_details_box(rv: &Rv, box_id: u64) {
+    if !rv.editable() {
+        return;
+    }
+    let Some(pos) = rv.tree.borrow().pos(box_id) else {
+        return;
+    };
+    let open = {
+        let state = rv.st.borrow();
+        let Some(node) = state.doc().node_at(pos) else {
+            return;
+        };
+        if node.ty().name() != "details" {
+            return;
+        }
+        node.attrs()
+            .get("open")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    let state = rv.session.state();
+    let mut tr = state.tr();
+    if tr
+        .set_node_attribute(pos, "open", Value::Bool(!open))
+        .is_ok()
+    {
+        tr.set_origin(crate::rich_editor::state::TransactionOrigin::User);
+        if let Err(e) = rv.session.dispatch(tr) {
+            log::warn!("RichEditor: a transaction was refused: {e}");
+        }
+    }
+}
+
 /// The blocks of container `parent`, by id.
 fn blocks(rv: Rv, parent: u64) -> AnyElement {
     let list_rv = rv.clone();
     let list = computed(move || {
         list_rv.doc_rev.get();
-        list_rv
+        let children = list_rv
             .tree
             .borrow()
             .children
             .get(&parent)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let closed = list_rv.tree.borrow().pos(parent).is_some_and(|pos| {
+            list_rv.st.borrow().doc().node_at(pos).is_some_and(|node| {
+                node.ty().name() == "details"
+                    && !node
+                        .attrs()
+                        .get("open")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+            })
+        });
+        if !closed {
+            return children;
+        }
+        children
+            .into_iter()
+            .filter(|child| child.node.ty().name() == "summary")
+            .collect()
     });
     each(
         list,
@@ -641,6 +692,13 @@ fn block(rv: Rv, item: ReadSignal<BlockItem>) -> AnyElement {
     // A list's item carries its marker, placed in the indent before it;
     // a terminal's goes in flow before the content instead, as TextView
     // sets its markers, since its Cells round the indent down.
+    let summary = first.node.ty().name() == "summary";
+    let press_rv = rv.clone();
+    let wrapper = if summary {
+        wrapper.on_press(move |_: &()| toggle_details_box(&press_rv, parent))
+    } else {
+        wrapper
+    };
     let marked = list_marker(&rv, &first).is_some();
     let wrapper = match marked {
         true if terminal => wrapper.flex_row().child(marker(rv.clone(), item, true)),

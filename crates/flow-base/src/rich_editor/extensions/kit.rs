@@ -1227,6 +1227,7 @@ pub fn starter_kit() -> Extension {
 pub fn builtin(name: &str) -> Option<Extension> {
     match name {
         "starterKit" => return Some(starter_kit()),
+        "details" | "summary" => return Some(super::details::details()),
         "keymap" => return Some(core_keymap()),
         "doc" | "document" => return Some(document()),
         "undoRedo" => return Some(history()),

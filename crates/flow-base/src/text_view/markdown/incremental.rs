@@ -104,6 +104,13 @@ impl SharedBlock {
     fn new(block: Block) -> Self {
         Self(Rc::new(block))
     }
+
+    /// The allocation identity. A frozen prefix block keeps this across a
+    /// tail append, which is what keeps a selection inside it.
+    #[cfg(test)]
+    pub(crate) fn alloc_id(&self) -> usize {
+        Rc::as_ptr(&self.0) as usize
+    }
 }
 
 impl Deref for SharedBlock {

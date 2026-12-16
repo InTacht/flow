@@ -242,6 +242,14 @@ pub(crate) fn encode(batch: MountBatch, web_generation: u64) -> Encoded {
                     e.int(copy.index as i32);
                     e.string(copy.text.to_string());
                 }
+                // Nested `<Text>` `testID`s, after the copy texts: start,
+                // end, string (`Mounter` `setSpanTestIds`).
+                e.int(text.test_ids.len() as i32);
+                for span in &text.test_ids {
+                    e.int(span.start as i32);
+                    e.int(span.end as i32);
+                    e.string(span.test_id.to_string());
+                }
             }
             MountItem::Events { id, events } => {
                 e.int(EVENTS);

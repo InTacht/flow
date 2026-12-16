@@ -248,10 +248,11 @@ pub use crate::{
     tabs::{Tab, TabElement, TabEvent, TabProps, Tabs, TabsElement, TabsProps, tab, tabs},
     text_view::{
         CodeHighlighter, MarkdownExtension, MarkdownOptions, MarkdownPlugin, MarkdownPlugins,
-        TextSelectionFormat, TextSelectionOptions, TextView, TextViewApi, TextViewClasses,
-        TextViewCodeAction, TextViewCodeActionEvent, TextViewElement, TextViewEvent,
-        TextViewLinkPressEvent, TextViewLinks, TextViewMath, TextViewPart, TextViewParts,
-        TextViewProps, TextViewSelectionEvent, TextViewStyles, TextViewTaskPressEvent, text_view,
+        MarkdownStream, MarkdownStreamController, MarkdownStreamProps, TextSelectionFormat,
+        TextSelectionOptions, TextView, TextViewApi, TextViewClasses, TextViewCodeAction,
+        TextViewCodeActionEvent, TextViewElement, TextViewEvent, TextViewLinkPressEvent,
+        TextViewLinks, TextViewMath, TextViewPart, TextViewParts, TextViewProps,
+        TextViewSelectionEvent, TextViewStyles, TextViewTaskPressEvent, markdown_stream, text_view,
     },
     theme::{DEFAULT_THEME, Theme, ThemeError, theme, theme_overrides, tokens_of},
     time_field::{
@@ -341,12 +342,13 @@ pub mod parts {
         Avatar, AvatarGroup, Button, Calendar, Carousel, CarouselContent, CarouselItem,
         CarouselNext, CarouselPagination, CarouselPaginationItem, CarouselPrevious, Checkbox,
         Collapsible, ColorArea, ColorEyeDropper, ColorField, ColorPicker, ColorSlider, ColorSwatch,
-        Combobox, Command, ContextMenu, DataTable, DatePicker, DockArea, HoverCard, Link, Menu,
-        MenuButton, MenuItem, MenuSeparator, NumberInput, OtpInput, Pagination, Popover, Progress,
-        Radio, RadioGroup, ResizablePanel, ResizablePanelGroup, Scrollbar, Select, Sheet, Slider,
-        SplitView, Submenu, Switch, Tab, Table, TableBody, TableCaption, TableCell, TableFooter,
-        TableHead, TableHeader, TableRow, Tabs, TextView, TimeField, TitleBar, Toast, ToastStack,
-        Toggle, ToggleGroup, Toolbar, ToolbarGroup, ToolbarSeparator, Tooltip, Tree,
+        Combobox, Command, ContextMenu, DataTable, DatePicker, DockArea, HoverCard, Link,
+        MarkdownStream, Menu, MenuButton, MenuItem, MenuSeparator, NumberInput, OtpInput,
+        Pagination, Popover, Progress, Radio, RadioGroup, ResizablePanel, ResizablePanelGroup,
+        Scrollbar, Select, Sheet, Slider, SplitView, Submenu, Switch, Tab, Table, TableBody,
+        TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow, Tabs, TextView,
+        TimeField, TitleBar, Toast, ToastStack, Toggle, ToggleGroup, Toolbar, ToolbarGroup,
+        ToolbarSeparator, Tooltip, Tree,
     };
     #[cfg(feature = "editor")]
     use crate::{DiffView, Editor};
@@ -520,7 +522,10 @@ pub mod parts {
 
     /// `TextView`: Markdown and HTML documents.
     pub fn text_view(registry: &mut Registry) {
-        registry.register::<TextView>().module::<TextView>();
+        registry
+            .register::<TextView>()
+            .register::<MarkdownStream>()
+            .module::<TextView>();
         // The window of `promptForUpdate`, which shows the notes in a
         // `TextView`. Apps on the web do not update.
         #[cfg(not(target_arch = "wasm32"))]
@@ -667,6 +672,7 @@ mod tests {
                 "EmojiPicker",
                 "HoverCard",
                 "Link",
+                "MarkdownStream",
                 "Menu",
                 "MenuButton",
                 "MenuItem",
@@ -852,6 +858,7 @@ pub const COMPONENT_PARTS: &[(&str, &str)] = &[
     ("NumberInput", "fields"),
     ("OtpInput", "fields"),
     ("TextView", "text_view"),
+    ("MarkdownStream", "text_view"),
     #[cfg(feature = "editor")]
     ("Editor", "editor"),
     #[cfg(feature = "editor")]

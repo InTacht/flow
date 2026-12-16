@@ -2954,6 +2954,55 @@ impl Key {
     }
 }
 
+fn each_is_source(cx: *mut JsContext, value: JsValue) -> bool {
+    unsafe {
+        if qjs::JS_IsArray(value) || !qjs::JS_IsObject(value) {
+            return false;
+        }
+        let get = qjs::JS_GetPropertyStr(cx, value, c"get".as_ptr());
+        let count = qjs::JS_GetPropertyStr(cx, value, c"count".as_ptr());
+        let ok = qjs::JS_IsFunction(cx, get)
+            && (qjs::JS_IsNumber(count) || qjs::JS_IsFunction(cx, count));
+        qjs::JS_FreeValue(cx, get);
+        qjs::JS_FreeValue(cx, count);
+        ok
+    }
+}
+
+fn each_source_count(cx: *mut JsContext, source: JsValue) -> usize {
+    unsafe {
+        let count = qjs::JS_GetPropertyStr(cx, source, c"count".as_ptr());
+        let mut n = 0f64;
+        if qjs::JS_IsFunction(cx, count) {
+            let got = qjs::JS_Call(cx, count, source, 0, ptr::null_mut());
+            if qjs::JS_IsException(got) {
+                qjs::JS_FreeValue(cx, qjs::JS_GetException(cx));
+            } else {
+                qjs::JS_ToFloat64(cx, &mut n, got);
+                qjs::JS_FreeValue(cx, got);
+            }
+        } else {
+            qjs::JS_ToFloat64(cx, &mut n, count);
+        }
+        qjs::JS_FreeValue(cx, count);
+        if n.is_finite() && n > 0.0 {
+            n as usize
+        } else {
+            0
+        }
+    }
+}
+
+fn each_source_get(cx: *mut JsContext, source: JsValue, index: usize) -> JsValue {
+    unsafe {
+        let get = qjs::JS_GetPropertyStr(cx, source, c"get".as_ptr());
+        let mut args = [qjs::JS_NewFloat64(index as f64)];
+        let got = qjs::JS_Call(cx, get, source, 1, args.as_mut_ptr());
+        qjs::JS_FreeValue(cx, get);
+        got
+    }
+}
+
 /// How many rows an `<Each>` renders as it is made wherever they are: a
 /// short one is never lazy, and a long one's first rows need no request.
 const EAGER_ROWS: usize = 32;
@@ -2990,6 +3039,9 @@ struct EachData {
     boundary: (u32, u32),
     /// Runs of the rows' memo: what it returns.
     runs: u32,
+    /// The `ReadonlyListSource` the rows read, when `of` is one (owned).
+    /// `UNDEFINED` for an array. Placeholders call `get` when they render.
+    source: JsValue,
 }
 
 unsafe extern "C" fn each_finalize(rt: *mut qjs::JSRuntime, obj: JsValue) {
@@ -3017,6 +3069,7 @@ unsafe extern "C" fn each_finalize(rt: *mut qjs::JSRuntime, obj: JsValue) {
     unsafe {
         qjs::JS_FreeValueRT(rt, data.render);
         qjs::JS_FreeValueRT(rt, data.version);
+        qjs::JS_FreeValueRT(rt, data.source);
     }
 }
 
@@ -3035,6 +3088,7 @@ unsafe extern "C" fn each_mark(rt: *mut qjs::JSRuntime, obj: JsValue, mark: qjs:
     unsafe {
         qjs::JS_MarkValue(rt, data.render, mark);
         qjs::JS_MarkValue(rt, data.version, mark);
+        qjs::JS_MarkValue(rt, data.source, mark);
     }
 }
 
@@ -3061,6 +3115,7 @@ pub(crate) unsafe extern "C" fn each(
             owner: 0,
             boundary: (0, 0),
             runs: 0,
+            source: qjs::JS_UNDEFINED,
         };
         qjs::JS_SetOpaque(obj, Box::into_raw(Box::new(data)) as *mut c_void);
         obj
@@ -3165,16 +3220,43 @@ unsafe extern "C" fn each_run(
     if unsafe { qjs::JS_IsException(items) } {
         return items;
     }
-    let items_v = array_items(cx, items);
+    let source = each_is_source(cx, items);
+    let items_v = if source {
+        let count = each_source_count(cx, items);
+        let eager = if dom(cx).lazy_rows.get() {
+            EAGER_ROWS
+        } else {
+            count
+        };
+        unsafe {
+            let p = each_data(cx, rows);
+            let old = std::mem::replace(&mut (*p).source, qjs::JS_DupValue(cx, items));
+            qjs::JS_FreeValue(cx, old);
+        }
+        let mut values = Vec::with_capacity(count);
+        for i in 0..count {
+            values.push(if i < eager {
+                each_source_get(cx, items, i)
+            } else {
+                qjs::JS_UNDEFINED
+            });
+        }
+        Some(values)
+    } else {
+        array_items(cx, items)
+    };
     unsafe { qjs::JS_FreeValue(cx, items) };
     let Some(items_v) = items_v else {
         return qjs::JS_EXCEPTION;
     };
     let keyed = unsafe { qjs::JS_IsFunction(cx, key_fn) };
     // SAFETY: a borrowed value, read when it is a string.
-    let by_index = !keyed
-        && unsafe { qjs::JS_IsString(key_fn) }
-        && to_string(cx, key_fn).as_deref() == Some("index");
+    // A source is keyed by index: `get` runs for the eager window and for
+    // each placeholder the core asks to render, not for every index.
+    let by_index = source
+        || (!keyed
+            && unsafe { qjs::JS_IsString(key_fn) }
+            && to_string(cx, key_fn).as_deref() == Some("index"));
     let lazy = dom(cx).lazy_rows.get();
     {
         let p = each_data(cx, rows);
@@ -3416,8 +3498,15 @@ fn render_pending(cx: *mut JsContext, each: JsValue, id: NodeId) -> Result<(), (
         let Some(row) = d.rows.iter().find(|r| r.placeholder == id) else {
             return Ok(());
         };
+        let item = if qjs::JS_IsUndefined(row.item) {
+            let mut n = 0f64;
+            qjs::JS_ToFloat64(cx, &mut n, row.index);
+            each_source_get(cx, d.source, n as usize)
+        } else {
+            qjs::JS_DupValue(cx, row.item)
+        };
         (
-            qjs::JS_DupValue(cx, row.item),
+            item,
             qjs::JS_DupValue(cx, row.index),
             qjs::JS_DupValue(cx, d.render),
             d.owner,

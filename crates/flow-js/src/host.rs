@@ -1780,7 +1780,7 @@ declare function If(props: {
  * a changed item updates its row's `item()` instead of making a new row
  * (a list of strings streamed in, edited in place). A global. */
 declare function Each<T>(props: {
-  of: readonly T[] | null | undefined;
+  of: readonly T[] | { readonly count: number; get(index: number): T; takeChanges?(): readonly { type: "reset" | "splice" | "update"; at?: number; removed?: number; added?: number; count?: number }[] } | null | undefined;
   key?: "index" | ((item: T, index: number) => unknown);
   children: (item: () => T, index: () => number) => import("./types").JSX.Element;
 }): import("./types").JSX.Element;

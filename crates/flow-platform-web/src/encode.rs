@@ -1227,6 +1227,16 @@ pub(crate) fn encode(out: &mut Out, item: &MountItem) {
                     out.s.push(',');
                     push_str(&mut out.s, &run.after);
                 }
+                if let Some(id) = run.start.and_then(|start| {
+                    let end = start + run.text.encode_utf16().count() as u32;
+                    text.test_id_covering(start, end)
+                }) {
+                    if run.after.is_empty() {
+                        out.s.push_str(",null");
+                    }
+                    out.s.push(',');
+                    push_str(&mut out.s, id);
+                }
                 out.s.push(']');
             }
             out.s.push_str("],[");

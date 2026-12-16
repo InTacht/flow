@@ -767,6 +767,7 @@ extension_classes! {
     Paragraph => "paragraph", "Paragraphs (`paragraph`): `Mod-Alt-0`; `setParagraph`.";
     Heading => "heading", "Headings (`heading`) of the levels its `levels` option names: `Mod-Alt-1`..`6`, `# ` rules; `setHeading`, `toggleHeading`.";
     Blockquote => "blockquote", "Quotes (`blockquote`): `Mod-Shift-b`, `> `; `setBlockquote`, `toggleBlockquote`, `unsetBlockquote`.";
+    Details => "details", "Collapsible details (`details` / `summary`): Enter in the summary toggles it; `toggleDetails` flips `open` or inserts an open block.";
     BulletList => "bulletList", "Bullet lists (`bulletList`): `Mod-Shift-8`, `- `; `toggleBulletList`.";
     OrderedList => "orderedList", "Ordered lists (`orderedList`): `Mod-Shift-7`, `1. `; `toggleOrderedList`.";
     ListItem => "listItem", "List items (`listItem`): `Enter`, `Tab`, `Shift-Tab`.";

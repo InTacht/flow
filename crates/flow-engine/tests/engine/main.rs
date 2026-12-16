@@ -67,6 +67,7 @@ mod rust_touch;
 mod shader;
 mod shared_element;
 mod shutdown;
+mod sources;
 mod split;
 mod split_view;
 mod storage;

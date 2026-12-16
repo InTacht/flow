@@ -725,6 +725,16 @@ impl AttributedText {
         self.selectable == Some(true)
     }
 
+    /// The `testID` of the innermost nested span that covers `start..end`
+    /// (UTF-16). Platforms put it on the run that draws those characters.
+    pub fn test_id_covering(&self, start: u32, end: u32) -> Option<&str> {
+        self.test_ids
+            .iter()
+            .rev()
+            .find(|span| span.start <= start && end <= span.end)
+            .map(|span| span.test_id.as_ref())
+    }
+
     /// Whether a span has a background ([`TextBackground`]).
     pub fn has_backgrounds(&self) -> bool {
         self.spans.iter().any(|s| s.style.background.is_some())
@@ -2955,6 +2965,36 @@ impl fmt::Debug for TextGeometry {
         f.debug_struct("TextGeometry")
             .field("spacers", &self.spacers)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod span_test_id {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn the_innermost_span_test_id_covers_its_characters() {
+        let text = AttributedText {
+            text: "Hello docs".into(),
+            test_ids: vec![
+                SpanTestId {
+                    start: 0,
+                    end: 10,
+                    test_id: Arc::from("all"),
+                },
+                SpanTestId {
+                    start: 6,
+                    end: 10,
+                    test_id: Arc::from("docs"),
+                },
+            ],
+            ..AttributedText::default()
+        };
+        assert_eq!(text.test_id_covering(0, 5), Some("all"));
+        assert_eq!(text.test_id_covering(6, 10), Some("docs"));
+        assert_eq!(text.test_id_covering(0, 10), Some("all"));
     }
 }
 

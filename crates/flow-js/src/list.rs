@@ -149,6 +149,12 @@ struct ListData {
     latest: (i64, i64),
     /// A pending `minimumViewTime` timer's id.
     timer: Option<f64>,
+    /// The last count of a [`ReadonlyListSource`], so a later change is a
+    /// diff instead of a walk of every index.
+    source_len: i64,
+    /// Bumped when a source reports `update`, so visible cells re-read
+    /// `get`. `UNDEFINED` until the list's `each` is a source.
+    rev: JsValue,
 }
 
 /// The lists' part of a context's state: each list by its node id.
@@ -176,6 +182,7 @@ fn free_data(cx: *mut JsContext, data: ListData) {
             qjs::JS_FreeValue(cx, cell.node);
             qjs::JS_FreeValue(cx, cell.index);
         }
+        qjs::JS_FreeValue(cx, data.rev);
     }
 }
 
@@ -210,6 +217,9 @@ fn has(cx: *mut JsContext, obj: JsValue, key: &str) -> bool {
 }
 
 fn length(cx: *mut JsContext, array: JsValue) -> i64 {
+    if is_list_source(cx, array) {
+        return source_count(cx, array);
+    }
     let mut len: i64 = 0;
     // SAFETY: reads a live value's length (0 for non-arrays).
     unsafe {
@@ -218,6 +228,123 @@ fn length(cx: *mut JsContext, array: JsValue) -> i64 {
         }
     }
     len
+}
+
+/// A [`ReadonlyListSource`]: an object with `count` and `get`, not an array.
+fn is_list_source(cx: *mut JsContext, value: JsValue) -> bool {
+    unsafe {
+        if qjs::JS_IsArray(value) || !qjs::JS_IsObject(value) {
+            return false;
+        }
+    }
+    let getter = get(cx, value, "get");
+    let count = get(cx, value, "count");
+    let ok = unsafe { qjs::JS_IsFunction(cx, getter) }
+        && (unsafe { qjs::JS_IsNumber(count) } || unsafe { qjs::JS_IsFunction(cx, count) });
+    unsafe {
+        qjs::JS_FreeValue(cx, getter);
+        qjs::JS_FreeValue(cx, count);
+    }
+    ok
+}
+
+fn source_count(cx: *mut JsContext, source: JsValue) -> i64 {
+    let count = get(cx, source, "count");
+    let mut n = 0f64;
+    unsafe {
+        if qjs::JS_IsFunction(cx, count) {
+            let got = qjs::JS_Call(cx, count, source, 0, ptr::null_mut());
+            if qjs::JS_IsException(got) {
+                qjs::JS_FreeValue(cx, qjs::JS_GetException(cx));
+            } else {
+                qjs::JS_ToFloat64(cx, &mut n, got);
+                qjs::JS_FreeValue(cx, got);
+            }
+        } else {
+            qjs::JS_ToFloat64(cx, &mut n, count);
+        }
+        qjs::JS_FreeValue(cx, count);
+    }
+    if n.is_finite() && n > 0.0 {
+        n as i64
+    } else {
+        0
+    }
+}
+
+fn source_get(cx: *mut JsContext, source: JsValue, index: i64) -> JsValue {
+    let get = get(cx, source, "get");
+    let mut args = [qjs::JS_NewFloat64(index as f64)];
+    // SAFETY: `get(index)` of a live source; the result is owned.
+    let got = unsafe { qjs::JS_Call(cx, get, source, 1, args.as_mut_ptr()) };
+    unsafe { qjs::JS_FreeValue(cx, get) };
+    got
+}
+
+fn js_str(cx: *mut JsContext, value: JsValue) -> String {
+    unsafe {
+        let ptr = qjs::JS_ToCString(cx, value);
+        if ptr.is_null() {
+            qjs::JS_FreeValue(cx, qjs::JS_GetException(cx));
+            return String::new();
+        }
+        let out = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        qjs::JS_FreeCString(cx, ptr);
+        out
+    }
+}
+
+fn js_field(cx: *mut JsContext, obj: JsValue, key: &str) -> f64 {
+    let value = get(cx, obj, key);
+    let mut n = 0f64;
+    unsafe {
+        qjs::JS_ToFloat64(cx, &mut n, value);
+        qjs::JS_FreeValue(cx, value);
+    }
+    n
+}
+
+/// `takeChanges()` of a source: coalesced `reset` / `splice` / `update`.
+fn take_source_changes(
+    cx: *mut JsContext,
+    source: JsValue,
+) -> Vec<flow_kernel::list_source::ListSourceChange> {
+    use flow_kernel::list_source::ListSourceChange;
+    let take = get(cx, source, "takeChanges");
+    if unsafe { !qjs::JS_IsFunction(cx, take) } {
+        unsafe { qjs::JS_FreeValue(cx, take) };
+        return Vec::new();
+    }
+    let list = unsafe { qjs::JS_Call(cx, take, source, 0, ptr::null_mut()) };
+    unsafe { qjs::JS_FreeValue(cx, take) };
+    if unsafe { qjs::JS_IsException(list) } {
+        unsafe { qjs::JS_FreeValue(cx, qjs::JS_GetException(cx)) };
+        return Vec::new();
+    }
+    let n = length(cx, list).max(0) as u32;
+    let mut out = Vec::new();
+    for i in 0..n {
+        let item = unsafe { qjs::JS_GetPropertyUint32(cx, list, i) };
+        let ty = get(cx, item, "type");
+        let kind = js_str(cx, ty);
+        unsafe { qjs::JS_FreeValue(cx, ty) };
+        match kind.as_str() {
+            "reset" => out.push(ListSourceChange::Reset),
+            "splice" => out.push(ListSourceChange::Splice {
+                at: js_field(cx, item, "at") as u32,
+                removed: js_field(cx, item, "removed") as u32,
+                added: js_field(cx, item, "added") as u32,
+            }),
+            "update" => out.push(ListSourceChange::Update {
+                at: js_field(cx, item, "at") as u32,
+                count: js_field(cx, item, "count").max(1.0) as u32,
+            }),
+            _ => {}
+        }
+        unsafe { qjs::JS_FreeValue(cx, item) };
+    }
+    unsafe { qjs::JS_FreeValue(cx, list) };
+    out
 }
 
 fn native(
@@ -277,6 +404,8 @@ pub(crate) fn render(cx: *mut JsContext, props: JsValue) -> Result<JsValue, JsVa
         reported: (-1, -1),
         latest: (-1, -1),
         timer: None,
+        source_len: 0,
+        rev: UNDEFINED,
     });
     lists(cx).map.borrow_mut().insert(id, data);
     let fail = |e: JsValue| {
@@ -438,6 +567,10 @@ unsafe extern "C" fn items_run(
         let old = arg(argc, argv, 0);
         let next = get(cx, props, "each");
         if qjs::JS_IsException(next) {
+            return next;
+        }
+        if is_list_source(cx, next) {
+            note_source(cx, list, next);
             return next;
         }
         let (old_len, next_len) = (length(cx, old), length(cx, next));
@@ -609,6 +742,91 @@ fn item_key(cx: *mut JsContext, key: JsValue) -> Option<ItemKey> {
         }
     }
     None
+}
+
+/// Records a source's coalesced changes as list diffs and keeps `count`
+/// without reading `get` for every index.
+fn note_source(cx: *mut JsContext, list_id: JsValue, source: JsValue) {
+    use flow_kernel::list_source::ListSourceChange;
+    let mut id = 0f64;
+    unsafe { qjs::JS_ToFloat64(cx, &mut id, list_id) };
+    let id = id as NodeId;
+    let next_len = length(cx, source);
+    let changes = take_source_changes(cx, source);
+    let old_len = lists(cx)
+        .map
+        .borrow()
+        .get(&id)
+        .map(|d| d.source_len)
+        .unwrap_or(0);
+    let needs_rev = {
+        let map = lists(cx).map.borrow();
+        map.get(&id)
+            .is_some_and(|d| unsafe { qjs::JS_IsUndefined(d.rev) })
+    };
+    if needs_rev {
+        let rev = reactive::new_signal(cx, qjs::JS_NewFloat64(0.0));
+        if let Some(data) = lists(cx).map.borrow_mut().get_mut(&id) {
+            data.rev = rev;
+        } else {
+            unsafe { qjs::JS_FreeValue(cx, rev) };
+        }
+    }
+    let mut diffs = Vec::new();
+    let mut bump = false;
+    if changes.iter().any(|c| matches!(c, ListSourceChange::Reset)) {
+        diffs.push(ListDiff::splice(
+            old_len as u32,
+            0,
+            old_len as u32,
+            next_len as u32,
+        ));
+        bump = changes
+            .iter()
+            .any(|c| matches!(c, ListSourceChange::Update { .. }));
+    } else if changes.is_empty() {
+        if next_len > old_len {
+            diffs.push(ListDiff::splice(
+                old_len as u32,
+                old_len as u32,
+                0,
+                (next_len - old_len) as u32,
+            ));
+        } else if next_len < old_len {
+            diffs.push(ListDiff::splice(
+                old_len as u32,
+                next_len as u32,
+                (old_len - next_len) as u32,
+                0,
+            ));
+        }
+    } else {
+        let mut len = old_len;
+        for change in changes {
+            match change {
+                ListSourceChange::Reset => {}
+                ListSourceChange::Splice { at, removed, added } => {
+                    diffs.push(ListDiff::splice(len as u32, at, removed, added));
+                    len = len - removed as i64 + added as i64;
+                }
+                ListSourceChange::Update { .. } => bump = true,
+            }
+        }
+    }
+    let rev = lists(cx)
+        .map
+        .borrow()
+        .get(&id)
+        .map(|d| d.rev)
+        .unwrap_or(UNDEFINED);
+    if bump && unsafe { !qjs::JS_IsUndefined(rev) } {
+        let next = reactive::peek_number(cx, rev).unwrap_or(0.0) + 1.0;
+        reactive::set_signal(cx, rev, qjs::JS_NewFloat64(next));
+    }
+    if let Some(data) = lists(cx).map.borrow_mut().get_mut(&id) {
+        data.source_len = next_len;
+        data.diffs.extend(diffs.into_iter().map(Rc::new));
+    }
 }
 
 /// A run of the items effect: tells the core how the items changed and
@@ -1026,7 +1244,16 @@ fn make_cell(cx: *mut JsContext, list: NodeId, slot: u32, first: u32) -> Result<
     let mut made = None;
     let (root, r) = reactive::with_root_under(cx, owner, || -> Result<(), JsValue> {
         let index = reactive::new_signal(cx, qjs::JS_NewFloat64(first as f64));
-        let item_fn = native(cx, item_run, 0, &mut [items, index]);
+        let rev = lists(cx)
+            .map
+            .borrow()
+            .get(&list)
+            .map(|d| d.rev)
+            .unwrap_or(UNDEFINED);
+        // SAFETY: a dup of the list's revision signal; `native` keeps its own.
+        let rev = unsafe { qjs::JS_DupValue(cx, rev) };
+        let item_fn = native(cx, item_run, 0, &mut [items, index, rev]);
+        unsafe { qjs::JS_FreeValue(cx, rev) };
         let item = reactive::memo(cx, item_fn, false);
         let cell = dom::create_element(cx, Tag::Cell)?;
         made = Some((cell, index));
@@ -1112,7 +1339,16 @@ unsafe extern "C" fn item_run(
         let each = qjs::JS_Call(cx, items, UNDEFINED, 0, ptr::null_mut());
         let len = length(cx, each);
         let r = if n >= 0.0 && (n as i64) < len {
-            qjs::JS_GetPropertyInt64(cx, each, n as i64)
+            if is_list_source(cx, each) {
+                let rev = *data.add(2);
+                if !qjs::JS_IsUndefined(rev) {
+                    let tick = qjs::JS_Call(cx, rev, UNDEFINED, 0, ptr::null_mut());
+                    qjs::JS_FreeValue(cx, tick);
+                }
+                source_get(cx, each, n as i64)
+            } else {
+                qjs::JS_GetPropertyInt64(cx, each, n as i64)
+            }
         } else {
             qjs::JS_DupValue(cx, arg(argc, argv, 0))
         };
@@ -1428,8 +1664,22 @@ export interface ViewabilityConfig {
 /** A list's props: its own, and those of the scroll view it is (the test
  * id, accessibility, classes, touch and layout events, ...), which it
  * passes on as they are. */
+/** A list read by index. `<List>` and `<Each>` ask `count` and `get` for the
+ * visible window. `takeChanges` drains coalesced `reset`, `splice` and
+ * `update` notifications so the list does not walk every index. */
+export interface ReadonlyListSource<T> {
+  readonly count: number;
+  get(index: number): T;
+  takeChanges?(): readonly ListSourceChange[];
+}
+
+export type ListSourceChange =
+  | { type: "reset" }
+  | { type: "splice"; at: number; removed: number; added: number }
+  | { type: "update"; at: number; count: number };
+
 export interface ListProps<T> extends Omit<ViewProps, "children" | "ref">, ScrollingHostProps, ListHostProps {
-  each: readonly T[];
+  each: readonly T[] | ReadonlyListSource<T>;
   /** Above the items, scrolling with them. */
   header?: ListSlot;
   /** Below the items, scrolling with them. */
@@ -1841,6 +2091,30 @@ mod tests {
                 DiffRun::Kept { from: 2, len: 8 },
                 DiffRun::Kept { from: 11, len: 1 },
             ],
+        );
+    }
+
+    #[test]
+    fn a_source_is_not_walked_before_a_cell_asks() {
+        let host = Host::with_options(HostOptions::default()).unwrap();
+        host.eval_source(
+            r#"
+            import { List } from "@intacht/flow";
+            const gets = [];
+            const source = {
+                count: 10000,
+                get(index) { gets.push(index); return index; },
+                takeChanges() { return []; },
+            };
+            globalThis.sourceGets = gets;
+            List({ each: source, children: () => null });
+            "#,
+        )
+        .unwrap();
+        assert!(
+            host.eval_script("source-gets", "sourceGets.length === 0")
+                .unwrap(),
+            "creating the list walked the source"
         );
     }
 

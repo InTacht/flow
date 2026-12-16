@@ -12,6 +12,7 @@ pub mod character_count;
 pub mod clear_document;
 pub mod code_block;
 pub mod core_keymap;
+pub mod details;
 pub mod extension;
 pub(crate) mod helpers;
 pub mod history;

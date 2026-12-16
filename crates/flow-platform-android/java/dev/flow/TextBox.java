@@ -502,6 +502,14 @@ final class TextBox extends android.view.ViewGroup implements Node {
         if (info.getClassName() == null || info.getClassName().equals(View.class.getName())) {
             info.setClassName("android.widget.TextView");
         }
+        if (spanTestIds.length > 0) {
+            info.getExtras().putStringArray("flowSpanTestIds", spanTestIds);
+            if (info.getViewIdResourceName() == null && spanTestIds.length == 1 && layout != null
+                    && spanRanges.length >= 2 && spanRanges[0] == 0
+                    && spanRanges[1] >= layout.getText().length()) {
+                info.setViewIdResourceName(spanTestIds[0]);
+            }
+        }
     }
 
     /** What attachments copy as: their offsets (ascending) and texts. */
@@ -520,6 +528,15 @@ final class TextBox extends android.view.ViewGroup implements Node {
     void setLinks(int[] links, long[] events) {
         this.links = links;
         this.linkEvents = events;
+    }
+
+    /** Nested text `testID`s: `(start, end)` pairs and the ids, UTF-16. */
+    private int[] spanRanges = new int[0];
+    private String[] spanTestIds = new String[0];
+
+    void setSpanTestIds(int[] ranges, String[] ids) {
+        spanRanges = ranges;
+        spanTestIds = ids;
     }
 
     boolean hasLinks() {
