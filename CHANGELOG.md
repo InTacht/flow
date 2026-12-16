@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Added
+
+- `<AppletHost src="..." capabilities={...} />` sandboxed QuickJS isolate loading local `.tsx` and `.fpkg` views with live host `Theme` token inheritance and typed host bridge messages (#8).
+- Explicit OTA `grantCeiling` enforcement (`Capabilities::exceeds` / `narrowed_to`, `verify_within`, and host grant ceiling checks) refusing capability escalation before staging or opening signed `.fpkg` updates.
+- `<MarkdownStream>` and `MarkdownStreamController` (`append`, `reset`, `finish`) with 64-line chunked `syntect` checkpoints and frozen-prefix selection preservation.
+- `ListSource` / `ReadonlyListSource<T>` with coalesced `reset` / `splice` / `update` notifications and JS/Web row source bridges.
+- Core rendering and layout capabilities: `@container` queries (`@container`, `@container/<name>`, `@xs:`..`@2xl:`, `@min-[...]:`, `@max-[...]:`), scoped inherited `var(--token, fallback)` and linear `calc()`, interactive `GlassEffect` (`regular interactive`, `clear interactive`), animated `filter: blur()`, and `sharedElement` / `sharedTransition` cross-screen flights with `prefers-reduced-motion` cross-fade fallback.
+- Collapsible `RichEditor` `Details` block (`toggleDetails`, Enter handling, HTML round-trip, undo/redo) wired into `examples/play`.
+- `Core::commit` phase counters (`reactive_eval_us`, `style_resolve_us`, `layout_us`, `diff_mount_us`, layout/text cache hits) surfaced in `flow test --trace` and `flow inspect perf`, plus O(1) lazy virtualized list slot rebinding and definite-sized boundary relayout cutoffs.
+- Web single-reflow batched DOM text measurement and content-hashed invariant runtime chunking (`flow-runtime.<hash>.js` + `flow.<hash>.wasm`).
+- `flow test --coverage` emitting `lcov.info` and `coverage-summary.json` mapped back to `.ts`/`.tsx` via source maps.
+- Apple public-API static CI gate (`scripts/check-apple-public-api.py`) wired into macOS CI and Release workflows.
+
+### Changed
+
+- Upgraded pinned `xqua` toolchain to `0.5.2` and migrated `cargo_metadata_command` to native `xqua metadata`.
+- Completed nested `<Text>` span `testID` projection parity on Web (`data-testid`) and Android.
+
 ## [0.1.1] - 2026-12-16
 
 ### Added
