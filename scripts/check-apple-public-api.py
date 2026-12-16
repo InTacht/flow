@@ -32,6 +32,13 @@ DEFAULT_ALLOW = {
     "NSConcreteMallocBlock",
 }
 
+OBJC_CLASS_PREFIXES = (
+    "_OBJC_CLASS_$_",
+    "_OBJC_METACLASS_$_",
+    "OBJC_CLASS_$_",
+    "OBJC_METACLASS_$_",
+)
+
 
 def load_allowlist(path: Path | None) -> set[str]:
     allow = set(DEFAULT_ALLOW)
@@ -45,19 +52,34 @@ def load_allowlist(path: Path | None) -> set[str]:
     return allow
 
 
-def is_private_symbol(token: str, allow: set[str]) -> bool:
+def is_private_objc_name(name: str, allow: set[str]) -> bool:
+    if name in allow or name.startswith("_Z") or name.startswith("_R"):
+        return False
+    if name in {"CAFilter", "_CAFilter"} or name.startswith("CAFilter"):
+        return True
+    head = name.split(":", 1)[0]
+    for prefix in ("_NS", "_UI"):
+        if head.startswith(prefix):
+            rest = head[len(prefix) :]
+            if rest[:1].isalpha():
+                return True
+    return False
+
+
+def is_private_nm_symbol(token: str, allow: set[str]) -> bool:
     if token in allow or token.startswith("_Z") or token.startswith("_R"):
         return False
-    if token in {"CAFilter", "_CAFilter"} or token.startswith("CAFilter"):
+    for objc_prefix in OBJC_CLASS_PREFIXES:
+        if token.startswith(objc_prefix):
+            return is_private_objc_name(token[len(objc_prefix) :], allow)
+    # Mach-O prepends a single `_` to all C symbols, so public AppKit/Foundation
+    # constants like NSBeep or NSDefaultRunLoopMode appear as `_NSBeep` and
+    # `_NSDefaultRunLoopMode` in `nm`. Private C symbols (`_NS*`/`_UI*`) carry
+    # two leading underscores (`__NS*`/`__UI*`).
+    if token.startswith("__NS") or token.startswith("__UI"):
+        return is_private_objc_name(token[1:], allow)
+    if token in {"_CAFilter", "CAFilter"}:
         return True
-    for prefix in ("_NS", "_UI"):
-        rest = token[len(prefix) :] if token.startswith(prefix) else ""
-        if rest[:1].isupper():
-            return True
-        head = token.split(":", 1)[0]
-        rest = head[len(prefix) :] if head.startswith(prefix) else ""
-        if rest[:1].isupper() or (head.startswith(prefix) and rest[:1].islower()):
-            return True
     return False
 
 
@@ -76,11 +98,12 @@ def tokens_of(text: str) -> list[str]:
     return found
 
 
-def violations_in(text: str, allow: set[str]) -> list[str]:
+def violations_in(text: str, allow: set[str], *, nm_mode: bool = False) -> list[str]:
     seen: set[str] = set()
     out: list[str] = []
+    check = is_private_nm_symbol if nm_mode else is_private_objc_name
     for token in tokens_of(text):
-        if token in seen or not is_private_symbol(token, allow):
+        if token in seen or not check(token, allow):
             continue
         seen.add(token)
         out.append(token)
@@ -98,16 +121,28 @@ def tool_text(cmd: list[str]) -> str:
 def scan_binary(path: Path, allow: set[str]) -> list[str]:
     if not path.is_file():
         raise SystemExit(f"not a file: {path}")
-    chunks = [
-        tool_text(["otool", "-oV", str(path)]),
-        tool_text(["nm", "-m", str(path)]),
-        tool_text(["nm", str(path)]),
-        tool_text(["strings", "-a", str(path)]),
-    ]
-    text = "\n".join(chunks)
-    if "Mach-O" not in text and "objc" not in text.lower() and not path.exists():
-        raise SystemExit(f"could not read Mach-O metadata from {path}")
-    return violations_in(text, allow)
+    objc_text = "\n".join(
+        [
+            tool_text(["otool", "-oV", str(path)]),
+            tool_text(["otool", "-v", "-s", "__TEXT", "__objc_methname", str(path)]),
+            tool_text(["otool", "-v", "-s", "__TEXT", "__objc_classname", str(path)]),
+        ]
+    )
+    nm_text = "\n".join(
+        [
+            tool_text(["nm", "-m", str(path)]),
+            tool_text(["nm", str(path)]),
+        ]
+    )
+    found: list[str] = []
+    seen: set[str] = set()
+    for sym in violations_in(objc_text, allow, nm_mode=False) + violations_in(
+        nm_text, allow, nm_mode=True
+    ):
+        if sym not in seen:
+            seen.add(sym)
+            found.append(sym)
+    return found
 
 
 def self_test() -> int:
@@ -130,6 +165,35 @@ def self_test() -> int:
     expected = {"_NSAutoreleasePool", "_UIStatusBar", "CAFilter"}
     if set(forbidden) != expected:
         print(f"self-test: expected {sorted(expected)}, got {forbidden}", file=sys.stderr)
+        return 1
+    nm_forbidden = violations_in(
+        "\n".join(
+            [
+                "U _NSBeep",
+                "U _NSDefaultRunLoopMode",
+                "U _NSWindowDidResizeNotification",
+                "U _OBJC_CLASS_$_NSWindow",
+                "U _OBJC_CLASS_$__NSPrivateView",
+                "U _OBJC_CLASS_$__UIStatusBar",
+                "U _OBJC_CLASS_$_CAFilter",
+                "U __NSPrivateHelper",
+                "U __NSConcreteStackBlock",
+            ]
+        ),
+        allow,
+        nm_mode=True,
+    )
+    nm_expected = {
+        "_OBJC_CLASS_$__NSPrivateView",
+        "_OBJC_CLASS_$__UIStatusBar",
+        "_OBJC_CLASS_$_CAFilter",
+        "__NSPrivateHelper",
+    }
+    if set(nm_forbidden) != nm_expected:
+        print(
+            f"self-test (nm): expected {sorted(nm_expected)}, got {nm_forbidden}",
+            file=sys.stderr,
+        )
         return 1
     clean = violations_in(
         "_OBJC_CLASS_$_NSString _OBJC_CLASS_$_UIView setFrame: layoutSubviews __NSConcreteStackBlock",
