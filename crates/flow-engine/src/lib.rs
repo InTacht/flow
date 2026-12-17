@@ -910,6 +910,7 @@ impl UpdaterOverNetwork {
         if assets.is_none() && bundle.updater_config.is_none() {
             return None;
         }
+        #[cfg(feature = "updater")]
         let config_ceiling = bundle.updater_config.as_deref().and_then(|bytes| {
             let config = flow_updater::Config::parse(bytes).ok()?;
             let value = config.grant_ceiling()?.clone();
@@ -917,6 +918,8 @@ impl UpdaterOverNetwork {
                 .ok()
                 .map(|(caps, _)| caps)
         });
+        #[cfg(not(feature = "updater"))]
+        let config_ceiling = None;
         Some(Arc::new(UpdaterOverNetwork {
             network: network?,
             assets,
