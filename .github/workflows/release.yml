@@ -93,7 +93,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
-          sdk_root="${RUNNER_TEMP}/android-sdk"
+          # Keep the SDK under the workspace. RUNNER_TEMP can vanish during a
+          # long linux-x86_64 release build before xtask android runs.
+          sdk_root="${GITHUB_WORKSPACE}/.android-sdk"
           mkdir -p "$sdk_root/cmdline-tools"
           curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
             https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
@@ -108,6 +110,7 @@ jobs:
           "$sdkmanager" --sdk_root="$sdk_root" \
             "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           test -d "$sdk_root/build-tools/35.0.0"
+          test -d "$sdk_root/ndk/27.2.12479018"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$sdk_root/ndk/27.2.12479018" >> "$GITHUB_ENV"
@@ -147,6 +150,12 @@ jobs:
             cp "$wasm" dist/web-stage/flow-dev.wasm
             # ceiling: classes.dex and the NDK link are xtask's cargo bridge. revisit: xqua android build kind.
             xqua build -p xtask
+            # Re-assert SDK layout after the long native/wasm compile window.
+            test -n "${ANDROID_HOME:-}"
+            test -d "$ANDROID_HOME/build-tools/35.0.0" \
+              || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
+            test -d "$ANDROID_HOME/build-tools/35.0.0"
+            ls -la "$ANDROID_HOME/build-tools"
             xqua exec -p xtask --bin xtask -- android --release
             xqua exec -p xtask --bin xtask -- android --release --dev
           fi
