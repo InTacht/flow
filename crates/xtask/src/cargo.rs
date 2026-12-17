@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 6, 2);
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 7, 0);
 
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(|token| {
@@ -31,7 +31,7 @@ fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// Whether `xqua` (`>= 0.6.2`) is installed on `PATH` and not overridden by
+/// Whether `xqua` (`>= 0.7.0`) is installed on `PATH` and not overridden by
 /// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
@@ -73,9 +73,9 @@ pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
 /// `rustc` and `clippy` too), before any `--` that hands the rest on.
 ///
 /// ceiling: `dist.rs`, `web.rs`, `compat.rs`, `android.rs`, and `ios.rs` keep
-/// this Cargo fallback seam until `xqua v0.5.1` adds target-scoped `wasm32`
-/// rustflags + mixed `cdylib+rlib` LTO, `--target-dir` uplift, Android NDK / iOS
-/// cross-linkers, and `rustc --crate-type staticlib`.
+/// this Cargo fallback seam. Native `xqua` still refuses mixed `cdylib+rlib`
+/// with fat LTO and has no Android NDK or Apple SDK linker (`xqua build --via cargo`
+/// on the release workflow). revisit: native mixed fat LTO and those linkers.
 pub(crate) fn command(subcommand: &str) -> Command {
     let mut cmd = unlocked(subcommand);
     cmd.arg("--locked");
@@ -126,9 +126,9 @@ mod tests {
         assert!(parse_xqua_version("xqua 0.4.2").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.5.2").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.6.0").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.6.1").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.6.2").unwrap() >= MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua v0.6.2-dev").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.6.2").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.7.0").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua v0.7.0-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 
     #[test]

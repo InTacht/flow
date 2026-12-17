@@ -11,7 +11,7 @@ on:
         default: "v0.1.0"
         type: string
       dry_run:
-        description: "Build, package, and verify all 5 host archives without publishing a GitHub Release"
+        description: "Build, package, and verify host archives plus web, iOS, Android, and terminal runtime components without publishing a GitHub Release"
         required: false
         default: false
         type: boolean
@@ -26,7 +26,7 @@ jobs:
   build:
     name: Build ${{ matrix.host }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 180
     permissions:
       contents: read
     strategy:
@@ -47,15 +47,15 @@ jobs:
             runtime_pkgs: flow-linux-host flow-linux-app
             ext: ""
             archive_ext: tar.gz
-          # Intel macOS is cross-compiled on Apple silicon; Intel runners are retired.
-          - os: macos-15
+          # Intel macOS is cross-compiled on Apple silicon (macos-26). Intel runners are retired.
+          - os: macos-26
             triple: x86_64-apple-darwin
             host: macos-x86_64
             runtime_dir: macos
             runtime_pkgs: flow-macos-host flow-macos-app
             ext: ""
             archive_ext: tar.gz
-          - os: macos-15
+          - os: macos-26
             triple: aarch64-apple-darwin
             host: macos-arm64
             runtime_dir: macos
@@ -84,6 +84,40 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: latest
+      - name: Exclude xqua home from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $xquaHome = Join-Path $env:USERPROFILE '.xqua'
+          New-Item -ItemType Directory -Force -Path $xquaHome | Out-Null
+          try {
+            Add-MpPreference -ExclusionPath $xquaHome -ErrorAction Stop
+          } catch {
+            Write-Host "Defender exclusion skipped: $($_.Exception.Message)"
+          }
+      - name: Install web and Android SDK tools
+        if: matrix.host == 'linux-x86_64'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
+          sdk_root="${RUNNER_TEMP}/android-sdk"
+          mkdir -p "$sdk_root/cmdline-tools"
+          curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          rm -rf "${RUNNER_TEMP}/cmdtools"
+          unzip -q "${RUNNER_TEMP}/cmdtools.zip" -d "${RUNNER_TEMP}/cmdtools"
+          rm -rf "$sdk_root/cmdline-tools/latest"
+          mv "${RUNNER_TEMP}/cmdtools/cmdline-tools" "$sdk_root/cmdline-tools/latest"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null || true
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$sdk_root" \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=llvm-ar" >> "$GITHUB_ENV"
       - name: Fetch dependencies
         shell: bash
         run: xqua fetch --json
@@ -98,6 +132,37 @@ jobs:
           for pkg in ${{ matrix.runtime_pkgs }}; do
             xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json >> "$manifest"
           done
+          xqua build --release -p flow-tui-host --target "${{ matrix.triple }}" --json >> "$manifest"
+          # ceiling: flow-platform-web is cdylib+rlib with the release profile's fat LTO, which native xqua refuses. revisit: a web profile without fat LTO, or native mixed fat LTO.
+          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
+            rustup target add wasm32-unknown-unknown \
+              aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+            mkdir -p dist/web-stage
+            xqua build --via cargo --profile web -p flow-platform-web \
+              --no-default-features --features browser,linkable \
+              --target wasm32-unknown-unknown
+            wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
+            test -n "$wasm"
+            cp "$wasm" dist/web-stage/flow-browser.wasm
+            xqua build --via cargo --profile web -p flow-platform-web \
+              --no-default-features --features dev \
+              --target wasm32-unknown-unknown
+            wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
+            test -n "$wasm"
+            cp "$wasm" dist/web-stage/flow-dev.wasm
+            # ceiling: classes.dex and the NDK link are xtask's cargo bridge. revisit: xqua android build kind.
+            xqua build -p xtask
+            xqua exec -p xtask --bin xtask -- android --release
+            xqua exec -p xtask --bin xtask -- android --release --dev
+          fi
+          # ceiling: Apple SDK linkers stay on --via cargo. revisit: native xqua Apple cross linkers.
+          if [ "${{ matrix.host }}" = "macos-arm64" ]; then
+            rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
+            xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
+            xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
+            xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
+            xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-macabi
+          fi
       - name: Package the distribution archive
         shell: bash
         run: |
@@ -144,13 +209,70 @@ jobs:
               if not src:
                   raise SystemExit(f"missing uplifted runtime binary: {pkg}")
               shutil.copy2(src, os.path.join(stage_dir, "runtime", runtime_dir, pkg + ext))
+          tui = pick("flow-tui-host")
+          if not tui:
+              raise SystemExit("missing uplifted runtime binary: flow-tui-host")
+          tui_dir = os.path.join(stage_dir, "runtime", "tui")
+          os.makedirs(tui_dir, exist_ok=True)
+          shutil.copy2(tui, os.path.join(tui_dir, "flow-tui-host" + ext))
           PY
+          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
+            web="$stage/runtime/web"
+            mkdir -p "$web/browser"
+            cp dist/web-stage/flow-browser.wasm dist/web-stage/flow-dev.wasm "$web/"
+            cp crates/flow-platform-web/web/flow.js "$web/flow.js"
+            find crates/flow-platform-web/web/browser -type f \( -name '*.js' -o -name '*.txt' \) -exec cp {} "$web/browser/" \;
+            syntaxes=$(xqua metadata --format-version 1 | "$py" -c 'import json,pathlib,sys; pkgs=json.load(sys.stdin)["packages"]; hits=[p for p in pkgs if p.get("name")=="two-face"]; assert len(hits)==1, hits; print(pathlib.Path(hits[0]["manifest_path"]).parent.joinpath("generated","syntaxes-fancy-newlines.bin"))')
+            cp "$syntaxes" "$web/flow-syntaxes.bin"
+            for variant in release dev; do
+              src="target/android/release"
+              if [ "$variant" = "dev" ]; then src="target/android/release-dev"; fi
+              dest="$stage/runtime/android/$variant"
+              mkdir -p "$dest"
+              cp "$src/classes.dex" "$dest/classes.dex"
+              cp -a "$src/lib" "$dest/lib"
+              cp -a "$src/symbols" "$dest/symbols"
+            done
+          fi
+          if [ "${{ matrix.host }}" = "macos-arm64" ]; then
+            copy_ios() {
+              local triple=$1 dir=$2 bin=$3
+              mkdir -p "$stage/runtime/ios/$dir"
+              cp "target/$triple/release/$bin" "$stage/runtime/ios/$dir/$bin"
+            }
+            copy_ios aarch64-apple-ios iphoneos flow-ios-app
+            copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-app
+            copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-host
+            copy_ios aarch64-apple-ios-macabi maccatalyst flow-ios-host
+          fi
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          full=$(git rev-parse HEAD)
+          commit=${full:0:7}
+          case "$commit" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+            *) echo "FLOW_GIT_SHA must be seven hex digits, got $commit" >&2; exit 1 ;;
+          esac
+          require=tui
+          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
+            require=tui,web,android,android-symbols
+          elif [ "${{ matrix.host }}" = "macos-arm64" ]; then
+            require=tui,ios
+          fi
+          xqua build -p xtask
+          xqua exec -p xtask --bin xtask -- component-pack \
+            --dist "$stage" \
+            --out "dist/upload-${{ matrix.host }}" \
+            --host "${{ matrix.host }}" \
+            --version "$version" \
+            --commit "$commit" \
+            --require "$require"
           archive="dist/flow-${{ matrix.host }}.${{ matrix.archive_ext }}"
           if [ "${{ matrix.archive_ext }}" = "zip" ]; then
             (cd "dist/stage-${{ matrix.host }}" && 7z a -tzip "../../$archive" flow)
           else
             tar -C "dist/stage-${{ matrix.host }}" -czf "$archive" flow
           fi
+          mv "$archive" "dist/upload-${{ matrix.host }}/"
       - name: Check Apple public API
         if: runner.os == 'macOS'
         shell: bash
@@ -162,7 +284,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flow-${{ matrix.host }}
-          path: dist/flow-${{ matrix.host }}.${{ matrix.archive_ext }}
+          path: dist/upload-${{ matrix.host }}/ # directory contents, artifact root
           if-no-files-found: error
 
   release:
@@ -214,11 +336,40 @@ jobs:
             dist/flow-linux-arm64.tar.gz \
             dist/flow-macos-arm64.tar.gz \
             dist/flow-macos-x86_64.tar.gz \
-            dist/flow-windows-x86_64.zip; do
+            dist/flow-windows-x86_64.zip \
+            dist/flow-tui-linux-x86_64.tar.gz \
+            dist/flow-tui-linux-arm64.tar.gz \
+            dist/flow-tui-macos-arm64.tar.gz \
+            dist/flow-tui-macos-x86_64.tar.gz \
+            dist/flow-tui-windows-x86_64.tar.gz \
+            dist/flow-web.tar.gz \
+            dist/flow-android.tar.gz \
+            dist/flow-android-symbols.tar.gz \
+            dist/flow-ios-macos-arm64.tar.gz; do
             test -f "$archive"
+            test -f "$archive.sha256"
           done
-          test "$(wc -l < dist/SHA256SUMS)" -eq 5
+          archives=$(find dist -maxdepth 1 \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l)
+          test "$(wc -l < dist/SHA256SUMS)" -eq "$archives"
           ls -lh dist/
+          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow-browser.wasm'
+          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow-dev.wasm'
+          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow.js'
+          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/components/web.json'
+          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/runtime/android/release/classes.dex'
+          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/runtime/android/dev/classes.dex'
+          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/components/android.json'
+          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/iphoneos/flow-ios-app'
+          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/iphonesimulator/flow-ios-host'
+          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/maccatalyst/flow-ios-host'
+          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/components/ios.json'
+          tar -tzf dist/flow-tui-macos-arm64.tar.gz | grep -qx 'flow/runtime/tui/flow-tui-host'
+          tar -tzf dist/flow-tui-macos-arm64.tar.gz | grep -qx 'flow/components/tui.json'
+          tar -tzf dist/flow-tui-windows-x86_64.tar.gz | grep -qx 'flow/runtime/tui/flow-tui-host.exe'
+          if tar -tzf dist/flow-macos-arm64.tar.gz | grep -q 'flow/runtime/tui/'; then
+            echo "terminal runtime leaked into the macOS host archive" >&2
+            exit 1
+          fi
           for archive in dist/*.tar.gz; do
             echo "=== $archive ==="
             tar -tzf "$archive"

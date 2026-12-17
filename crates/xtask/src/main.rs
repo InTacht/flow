@@ -23,6 +23,7 @@
 mod android;
 mod cargo;
 mod compat;
+mod components;
 mod dist;
 mod emoji;
 mod ios;
@@ -81,6 +82,27 @@ enum Task {
     AndroidEmbed(android::EmbedOptions),
     /// Build the distribution in `dist/flow`.
     Dist,
+    /// Pack staged runtimes into the release component archives.
+    ComponentPack {
+        /// Staged distribution directory (`flow/`, with `bin/` and `runtime/`).
+        #[arg(long)]
+        dist: std::path::PathBuf,
+        /// Directory the component archives are written to.
+        #[arg(long)]
+        out: std::path::PathBuf,
+        /// Release host (`macos-arm64`, `linux-x86_64`, ...).
+        #[arg(long)]
+        host: String,
+        /// Crate version recorded in `components/<name>.json`.
+        #[arg(long)]
+        version: String,
+        /// Seven-digit source revision, the CLI's `FLOW_GIT_SHA`.
+        #[arg(long)]
+        commit: String,
+        /// Components that must be packed. A missing one fails the run.
+        #[arg(long, value_delimiter = ',')]
+        require: Vec<String>,
+    },
     /// Build only the iOS embedding XCFrameworks.
     IosEmbed(ios::Options),
     /// Build the WebAssembly runtime and the website's demos.
@@ -163,6 +185,20 @@ fn task(task: Task) -> anyhow::Result<()> {
         Task::ClippyAndroid => android::clippy(),
         Task::AndroidEmbed(options) => android::embed(options).map(|out| term::note(out.display())),
         Task::Dist => dist::dist(),
+        Task::ComponentPack {
+            dist,
+            out,
+            host,
+            version,
+            commit,
+            require,
+        } => {
+            let written = components::pack(&dist, &out, &host, &version, &commit, &require)?;
+            for name in written {
+                term::done(name);
+            }
+            Ok(())
+        }
         Task::IosEmbed(options) => ios::build(options).map(|out| term::note(out.display())),
         Task::Web { out } => web::build(&out),
         Task::EmojiData { version } => emoji::generate(&version),

@@ -9017,9 +9017,11 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
+ "flate2",
  "libc",
  "notify",
  "serde_json",
+ "tar",
  "windows-sys 0.61.2",
  "zip",
 ]

@@ -93,7 +93,7 @@ jobs:
 
   macos:
     name: macOS (xqua check platform crates)
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,6 +119,16 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: latest
+      - name: Exclude xqua home from Windows Defender
+        shell: pwsh
+        run: |
+          $xquaHome = Join-Path $env:USERPROFILE '.xqua'
+          New-Item -ItemType Directory -Force -Path $xquaHome | Out-Null
+          try {
+            Add-MpPreference -ExclusionPath $xquaHome -ErrorAction Stop
+          } catch {
+            Write-Host "Defender exclusion skipped: $($_.Exception.Message)"
+          }
       - name: Validate workspace, fetch, and check
         shell: bash
         run: |

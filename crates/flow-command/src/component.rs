@@ -516,6 +516,71 @@ mod tests {
         assert!(Component::named("nope").is_err());
     }
 
+    /// Asset names `flow component add` downloads, and the files `flow run`
+    /// reads after the archive is installed. The release workflow publishes
+    /// these names (`crates/xtask/src/components.rs`).
+    #[test]
+    fn web_ios_android_and_tui_archives_match_runtime_lookup() {
+        let web = Component::named("web").unwrap();
+        let android = Component::named("android").unwrap();
+        let ios = Component::named("ios").unwrap();
+        let tui = Component::named("tui").unwrap();
+        assert_eq!(web.asset("macos-arm64"), "flow-web.tar.gz");
+        assert_eq!(web.asset("linux-x86_64"), "flow-web.tar.gz");
+        assert_eq!(android.asset("linux-x86_64"), "flow-android.tar.gz");
+        assert_eq!(ios.asset("macos-arm64"), "flow-ios-macos-arm64.tar.gz");
+        assert!(ios.for_host("macos-arm64"));
+        assert!(!ios.for_host("macos-x86_64"));
+        assert!(!ios.for_host("linux-arm64"));
+        assert_eq!(tui.asset("macos-arm64"), "flow-tui-macos-arm64.tar.gz");
+        assert_eq!(tui.asset("linux-x86_64"), "flow-tui-linux-x86_64.tar.gz");
+        assert_eq!(
+            tui.asset("windows-x86_64"),
+            "flow-tui-windows-x86_64.tar.gz"
+        );
+
+        let dir = temp("runtimes");
+        let from = dir.join("from");
+        let files = [
+            "runtime/web/flow-browser.wasm",
+            "runtime/web/flow-dev.wasm",
+            "runtime/web/flow.js",
+            "runtime/android/release/classes.dex",
+            "runtime/android/release/lib/arm64-v8a/libflow.so",
+            "runtime/android/dev/classes.dex",
+            "runtime/android/dev/lib/arm64-v8a/libflow.so",
+            "runtime/ios/iphoneos/flow-ios-app",
+            "runtime/ios/iphonesimulator/flow-ios-app",
+            "runtime/ios/iphonesimulator/flow-ios-host",
+            "runtime/ios/maccatalyst/flow-ios-host",
+            "runtime/tui/flow-tui-host",
+        ];
+        for file in files {
+            let path = from.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, file).unwrap();
+        }
+        let record = serde_json::to_vec(&Record::this_build()).unwrap();
+        let root = dir.join("root");
+        fs::create_dir_all(root.join("runtime/macos")).unwrap();
+        for component in [web, android, ios, tui] {
+            let archive = dir.join(component.asset("macos-arm64"));
+            write_archive(&from, component, &record, &archive).unwrap();
+            let unpacked = dir.join(format!("unpacked-{}", component.name));
+            unpack(&archive, &unpacked).unwrap();
+            install(&root, component, &unpacked.join("flow")).unwrap();
+            assert!(component.current(&root), "{}", component.name);
+        }
+        for file in files {
+            assert_eq!(
+                fs::read(root.join(file)).unwrap(),
+                file.as_bytes(),
+                "{file}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_packed_component_installs_into_another_distribution() {
         let dir = temp("pack");

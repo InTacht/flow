@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Fixed
+
+- GitHub Releases publish the web, iOS, Android, and terminal runtimes (`flow-web.tar.gz`, `flow-ios-macos-arm64.tar.gz`, `flow-android.tar.gz`, `flow-android-symbols.tar.gz`, and `flow-tui-<host>.tar.gz`) that `flow run` and `flow component add` download.
+
 ### Changed
 
-- Pinned `xqua` to `0.6.2`. `flow check` uses an xqua-managed `tsc` when `xqua toolchain resolve --tsgo` adopts one or `~/.xqua/toolchains/js/tsgo` already has this host's compiler, and otherwise keeps the `~/.cache/flow` download. Nested `xqua check --eco js` records `website/package-lock.json` without making Rust checks polyglot. On this tree that command exits 2 (`toolchain.not_installed` until `tsgo` is pinned, then `conformance.external_path_dependency` for a tsconfig outside `website/`). `xqua intel symbols` still exits 101 on a JS tokenizer char-boundary panic.
+- Pinned `xqua` to `0.7.0`. `flow check` uses an xqua-managed `tsc` when `xqua toolchain resolve --tsgo` adopts one or `~/.xqua/toolchains/js/tsgo` already has this host's compiler, and otherwise keeps the `~/.cache/flow` download. Nested `xqua check --eco js` records `website/package-lock.json` without making Rust checks polyglot. On this tree that command exits 2 (`toolchain.not_installed` until `tsgo` is pinned, then `conformance.external_path_dependency` for a tsconfig outside `website/`). `xqua intel symbols` on 0.6.2 exits 101 on a JS tokenizer char-boundary panic.
 
 ## [0.2.0] - 2026-12-16
 
