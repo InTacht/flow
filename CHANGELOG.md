@@ -7,13 +7,22 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-17
+
+### Added
+
+- Unified 7-target native delivery & updater architecture (#15):
+  - Pure-Rust cross-platform PE32/PE32+ `.rsrc` icon writer (`RT_ICON` / `RT_GROUP_ICON`) preserving existing resources (`RT_MANIFEST`, `RT_VERSION`) on Linux, macOS, and Windows hosts (#16).
+  - Backward-compatible `flow.json` `"installer"` and extended `"updater"` schemas plus Windows-only `Setup.exe` (`FLOWSTP1` zstd/SHA-256/Ed25519 self-extracting trailer, per-user zero-UAC default, `.lnk`, CLI `PATH`, Repair / Keep-Data / Clean Uninstall) (#17).
+  - Branded macOS `--format dmg` + in-app lifecycle APIs (`moveToApplications()`, `installCliSymlink()`, `setLoginItem()`, `moveToTrash()`), pure-Rust Ubuntu `--format deb` + `integrateDesktop()`, and unified `@intacht/flow/updater` `useUpdater()` hook (Tier 1 strict JS/assets-only `.fpkg` OTA, Tier 2 zstd binary delta swap & rollback, mobile ABI-mismatch store handoff, Web/PWA Service Worker atomic swap & 5s boot guard) (#18).
+
 ### Fixed
 
-- GitHub Releases publish the web, iOS, Android, and terminal runtimes (`flow-web.tar.gz`, `flow-ios-macos-arm64.tar.gz`, `flow-android.tar.gz`, `flow-android-symbols.tar.gz`, and `flow-tui-<host>.tar.gz`) that `flow run` and `flow component add` download.
+- GitHub Releases now publish the web, iOS, Android, and terminal runtimes (`flow-web.tar.gz`, `flow-ios-macos-arm64.tar.gz`, `flow-android.tar.gz`, `flow-android-symbols.tar.gz`, and `flow-tui-<host>.tar.gz`) that `flow run` and `flow component add` download (#19).
 
 ### Changed
 
-- Pinned `xqua` to `0.7.0`. `flow check` uses an xqua-managed `tsc` when `xqua toolchain resolve --tsgo` adopts one or `~/.xqua/toolchains/js/tsgo` already has this host's compiler, and otherwise keeps the `~/.cache/flow` download. Nested `xqua check --eco js` records `website/package-lock.json` without making Rust checks polyglot. On this tree that command exits 2 (`toolchain.not_installed` until `tsgo` is pinned, then `conformance.external_path_dependency` for a tsconfig outside `website/`). `xqua intel symbols` on 0.6.2 exits 101 on a JS tokenizer char-boundary panic.
+- Pinned `xqua` to `0.7.0`, migrated `flow check` to prefer `xqua`-managed TypeScript 7 (`tsgo`), moved macOS CI/Release runners to `macos-26`, and added Windows Defender exclusion on `%USERPROFILE%\.xqua`.
 
 ## [0.2.0] - 2026-12-16
 
