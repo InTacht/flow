@@ -51,7 +51,8 @@ impl Sdk {
                 newest(&root.join("ndk")).context("no NDK in the SDK: install `ndk;<version>`")?
             }
         };
-        let build_tools = newest(&root.join("build-tools")).context("no SDK build-tools")?;
+        let build_tools = newest(&root.join("build-tools"))
+            .with_context(|| format!("no SDK build-tools in {}", root.display()))?;
         Ok(Sdk {
             root,
             ndk,

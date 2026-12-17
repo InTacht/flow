@@ -10,10 +10,7 @@
 //! The names and paths here are the release workflow's contract with that
 //! CLI. A change to either file has to land in both.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
 use anyhow::{Context as _, bail};
 
