@@ -93,9 +93,9 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
-          # Keep the SDK under the workspace. RUNNER_TEMP can vanish during a
-          # long linux-x86_64 release build before xtask android runs.
-          sdk_root="${GITHUB_WORKSPACE}/.android-sdk"
+          # Keep the SDK outside the worktree (xqua walks the workspace) and
+          # outside RUNNER_TEMP (it can vanish during the long compile window).
+          sdk_root="${HOME}/.flow-android-sdk"
           mkdir -p "$sdk_root/cmdline-tools"
           curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
             https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
