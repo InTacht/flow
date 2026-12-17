@@ -19,7 +19,6 @@ pub(crate) const RELEASE_HOSTS: &[&str] = &[
     "linux-x86_64",
     "linux-arm64",
     "macos-arm64",
-    "macos-x86_64",
     "windows-x86_64",
 ];
 

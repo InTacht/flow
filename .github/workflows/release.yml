@@ -47,14 +47,6 @@ jobs:
             runtime_pkgs: flow-linux-host flow-linux-app
             ext: ""
             archive_ext: tar.gz
-          # Intel macOS is cross-compiled on Apple silicon (macos-26). Intel runners are retired.
-          - os: macos-26
-            triple: x86_64-apple-darwin
-            host: macos-x86_64
-            runtime_dir: macos
-            runtime_pkgs: flow-macos-host flow-macos-app
-            ext: ""
-            archive_ext: tar.gz
           - os: macos-26
             triple: aarch64-apple-darwin
             host: macos-arm64
@@ -338,12 +330,10 @@ jobs:
             dist/flow-linux-x86_64.tar.gz \
             dist/flow-linux-arm64.tar.gz \
             dist/flow-macos-arm64.tar.gz \
-            dist/flow-macos-x86_64.tar.gz \
             dist/flow-windows-x86_64.zip \
             dist/flow-tui-linux-x86_64.tar.gz \
             dist/flow-tui-linux-arm64.tar.gz \
             dist/flow-tui-macos-arm64.tar.gz \
-            dist/flow-tui-macos-x86_64.tar.gz \
             dist/flow-tui-windows-x86_64.tar.gz \
             dist/flow-web.tar.gz \
             dist/flow-android.tar.gz \

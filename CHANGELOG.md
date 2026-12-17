@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ### Changed
 
 - Pinned `xqua` to `0.7.0`, migrated `flow check` to prefer `xqua`-managed TypeScript 7 (`tsgo`), moved macOS CI/Release runners to `macos-26`, and added Windows Defender exclusion on `%USERPROFILE%\.xqua`.
+- Dropped `macos-x86_64` (Intel) from the Release matrix. Published host archives are `linux-x86_64`, `linux-arm64`, `macos-arm64`, and `windows-x86_64`.
 
 ## [0.2.0] - 2026-12-16
 
