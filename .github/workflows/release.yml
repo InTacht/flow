@@ -156,8 +156,10 @@ jobs:
               || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
             test -d "$ANDROID_HOME/build-tools/35.0.0"
             ls -la "$ANDROID_HOME/build-tools"
-            xqua exec -p xtask --bin xtask -- android --release
-            xqua exec -p xtask --bin xtask -- android --release --dev
+            # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths, so
+            # $HOME/.flow-android-sdk is invisible to xtask. revisit: scoped SDK allowlist.
+            xqua exec --sandbox off -p xtask --bin xtask -- android --release
+            xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
           fi
           # ceiling: Apple SDK linkers stay on --via cargo. revisit: native xqua Apple cross linkers.
           if [ "${{ matrix.host }}" = "macos-arm64" ]; then
