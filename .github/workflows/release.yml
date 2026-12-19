@@ -356,21 +356,39 @@ jobs:
           archives=$(find dist -maxdepth 1 \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l)
           test "$(wc -l < dist/SHA256SUMS)" -eq "$archives"
           ls -lh dist/
-          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow-browser.wasm'
-          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow-dev.wasm'
-          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/runtime/web/flow.js'
-          tar -tzf dist/flow-web.tar.gz | grep -qx 'flow/components/web.json'
-          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/runtime/android/release/classes.dex'
-          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/runtime/android/dev/classes.dex'
-          tar -tzf dist/flow-android.tar.gz | grep -qx 'flow/components/android.json'
-          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/iphoneos/flow-ios-app'
-          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/iphonesimulator/flow-ios-host'
-          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/runtime/ios/maccatalyst/flow-ios-host'
-          tar -tzf dist/flow-ios-macos-arm64.tar.gz | grep -qx 'flow/components/ios.json'
-          tar -tzf dist/flow-tui-macos-arm64.tar.gz | grep -qx 'flow/runtime/tui/flow-tui-host'
-          tar -tzf dist/flow-tui-macos-arm64.tar.gz | grep -qx 'flow/components/tui.json'
-          tar -tzf dist/flow-tui-windows-x86_64.tar.gz | grep -qx 'flow/runtime/tui/flow-tui-host.exe'
-          if tar -tzf dist/flow-macos-arm64.tar.gz | grep -q 'flow/runtime/tui/'; then
+          # Capture listings first. Piping tar into grep -q closes the pipe on
+          # the first match; GNU tar then reports "stdout: write error" and
+          # pipefail fails the step even when the member is present.
+          require_member() {
+            listing="$1"
+            member="$2"
+            archive="$3"
+            if ! grep -Fx -- "$member" <<<"$listing" >/dev/null; then
+              echo "missing $member in $archive" >&2
+              exit 1
+            fi
+          }
+          web=$(tar -tzf dist/flow-web.tar.gz)
+          require_member "$web" 'flow/runtime/web/flow-browser.wasm' dist/flow-web.tar.gz
+          require_member "$web" 'flow/runtime/web/flow-dev.wasm' dist/flow-web.tar.gz
+          require_member "$web" 'flow/runtime/web/flow.js' dist/flow-web.tar.gz
+          require_member "$web" 'flow/components/web.json' dist/flow-web.tar.gz
+          android=$(tar -tzf dist/flow-android.tar.gz)
+          require_member "$android" 'flow/runtime/android/release/classes.dex' dist/flow-android.tar.gz
+          require_member "$android" 'flow/runtime/android/dev/classes.dex' dist/flow-android.tar.gz
+          require_member "$android" 'flow/components/android.json' dist/flow-android.tar.gz
+          ios=$(tar -tzf dist/flow-ios-macos-arm64.tar.gz)
+          require_member "$ios" 'flow/runtime/ios/iphoneos/flow-ios-app' dist/flow-ios-macos-arm64.tar.gz
+          require_member "$ios" 'flow/runtime/ios/iphonesimulator/flow-ios-host' dist/flow-ios-macos-arm64.tar.gz
+          require_member "$ios" 'flow/runtime/ios/maccatalyst/flow-ios-host' dist/flow-ios-macos-arm64.tar.gz
+          require_member "$ios" 'flow/components/ios.json' dist/flow-ios-macos-arm64.tar.gz
+          tui_macos=$(tar -tzf dist/flow-tui-macos-arm64.tar.gz)
+          require_member "$tui_macos" 'flow/runtime/tui/flow-tui-host' dist/flow-tui-macos-arm64.tar.gz
+          require_member "$tui_macos" 'flow/components/tui.json' dist/flow-tui-macos-arm64.tar.gz
+          tui_windows=$(tar -tzf dist/flow-tui-windows-x86_64.tar.gz)
+          require_member "$tui_windows" 'flow/runtime/tui/flow-tui-host.exe' dist/flow-tui-windows-x86_64.tar.gz
+          macos=$(tar -tzf dist/flow-macos-arm64.tar.gz)
+          if grep -F 'flow/runtime/tui/' <<<"$macos" >/dev/null; then
             echo "terminal runtime leaked into the macOS host archive" >&2
             exit 1
           fi
