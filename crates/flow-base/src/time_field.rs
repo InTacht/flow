@@ -502,6 +502,9 @@ pub(crate) fn field(
     // just typed until it is taken back to that.
     let text_now = signal(untracked(shown));
     let correction = stored(None::<Spawned<()>>);
+    // While the user's typed text waits for its `correction`: the field's
+    // text is the correction's to set.
+    let typing = stored(false);
     let echoes = stored(Vec::<String>::new());
     let focused = signal(false);
     let field_ref = element_ref();
@@ -524,11 +527,13 @@ pub(crate) fn field(
             });
         });
     });
-    // The field's text follows the time shown.
+    // The field's text follows the time shown (but for a typed text: one
+    // batch per event runs this after `typed`, and taking the text back
+    // here would keep the binding from sending the typed text first).
     effect(move || {
         let now = shown();
         untracked(|| {
-            if text_now.get() != now {
+            if !typing.get() && text_now.get() != now {
                 text_now.set(now);
             }
         });
@@ -559,6 +564,10 @@ pub(crate) fn field(
             if let Some(task) = correction.replace(None) {
                 task.cancel();
             }
+            typing.replace(false);
+            // From here the field's text is the correction's (below), also
+            // when the app's answer to an edit runs the effects early.
+            typing.replace(true);
             let before = text_now.get_untracked();
             let (deleted, inserted) = diff(&before, text);
             if inserted.is_empty() && deleted > 0 {
@@ -575,10 +584,12 @@ pub(crate) fn field(
             }
             // Back to the time as it shows: through the typed text first, in a
             // run of its own, so the binding sends it even when the time is
-            // the same.
-            let now = untracked(shown);
+            // the same. The time as it shows then: the app's answer to the
+            // edit lands after this handler.
             text_now.set(text.to_owned());
             let task = spawn(async move {
+                typing.replace(false);
+                let now = untracked(shown);
                 text_now.set(now.clone());
                 field_ref.set_selection(utf16_len(&now), utf16_len(&now));
             });
