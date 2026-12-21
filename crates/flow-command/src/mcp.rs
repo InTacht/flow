@@ -1,6 +1,6 @@
 //! `flow mcp`: a JSON-RPC 2.0 stdio server for agents.
 //!
-//! Tools: `screenshot` (inline base64 PNG), `inspect`, and `check`.
+//! Tools: `screenshot` (inline base64 PNG), `inspect`, `check`, and `dev_preflight`.
 
 use std::{
     io::{BufRead, Write},
@@ -11,7 +11,7 @@ use anyhow::Context as _;
 use base64::Engine as _;
 use serde_json::{Value, json};
 
-use crate::{check, visual};
+use crate::{check, doctor, visual};
 
 pub(crate) fn serve() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
@@ -96,6 +96,13 @@ fn tools() -> Value {
                     "entry": { "type": "string" }
                 },
                 "required": ["entry"]
+            })),
+            tool("dev_preflight", "Run fast read-only host toolchain and target SDK prerequisite checks without downloading or compiling.", json!({
+                "type": "object",
+                "properties": {
+                    "entry": { "type": "string" },
+                    "target": { "type": "string", "description": "all, linux, macos, windows, ios, android, web, or tui" }
+                }
             }))
         ]
     })
@@ -123,6 +130,11 @@ fn call_tool(params: &Value) -> Result<Value, (i32, String)> {
             })
         }),
         "check" => check_tool(&args).map(|value| {
+            json!({
+                "content": [{ "type": "text", "text": value.to_string() }]
+            })
+        }),
+        "dev_preflight" => dev_preflight_tool(&args).map(|value| {
             json!({
                 "content": [{ "type": "text", "text": value.to_string() }]
             })
@@ -238,6 +250,16 @@ fn check_tool(args: &Value) -> Result<Value, (i32, String)> {
     serde_json::to_value(&report).map_err(|e| (-32000, e.to_string()))
 }
 
+fn dev_preflight_tool(args: &Value) -> Result<Value, (i32, String)> {
+    let target = match args.get("target").and_then(Value::as_str) {
+        Some(name) => doctor::DoctorTarget::parse_name(name).map_err(|e| (-32602, e))?,
+        None => doctor::DoctorTarget::All,
+    };
+    let entry = args.get("entry").and_then(Value::as_str).map(PathBuf::from);
+    let report = doctor::diagnose(entry.as_deref(), target);
+    serde_json::to_value(&report).map_err(|e| (-32000, e.to_string()))
+}
+
 fn entry_of(args: &Value) -> Result<PathBuf, (i32, String)> {
     args.get("entry")
         .and_then(Value::as_str)
@@ -285,6 +307,17 @@ mod tests {
         assert!(names.contains(&"screenshot"));
         assert!(names.contains(&"inspect"));
         assert!(names.contains(&"check"));
+        assert!(names.contains(&"dev_preflight"));
+
+        let preflight = handle_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"dev_preflight","arguments":{"target":"web"}}}"#,
+        )
+        .unwrap();
+        let preflight: Value = serde_json::from_str(&preflight).unwrap();
+        let text = preflight["result"]["content"][0]["text"].as_str().unwrap();
+        let report: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(report["ok"], true, "{report}");
+        assert_eq!(report["target"], "web");
 
         let missing = handle_line(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect","arguments":{"op":"tree"}}}"#,

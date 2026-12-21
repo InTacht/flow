@@ -414,6 +414,22 @@ pub(crate) fn typescript_path() -> anyhow::Result<PathBuf> {
     typescript()
 }
 
+/// The already-installed `tsc` of [`TYPESCRIPT`] (managed by `xqua` or cached
+/// by `flow`), without downloading anything.
+pub(crate) fn cached_typescript_path() -> Option<PathBuf> {
+    if let Some(tsc) = crate::toolchain::xqua_managed_tsgo() {
+        return Some(tsc);
+    }
+    let &(_, _, name, _) = BUILDS
+        .iter()
+        .find(|(os, arch, ..)| *os == env::consts::OS && *arch == env::consts::ARCH)?;
+    let tsc = cache()
+        .ok()?
+        .join(format!("typescript-{TYPESCRIPT}-{name}"))
+        .join(TSC);
+    tsc.exists().then_some(tsc)
+}
+
 /// The `tsc` of [`TYPESCRIPT`], downloaded into the cache the first time.
 fn typescript() -> anyhow::Result<PathBuf> {
     let Some(&(_, _, name, integrity)) = BUILDS
