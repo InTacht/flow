@@ -15,7 +15,6 @@ os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
   Darwin:arm64) host=macos-arm64 ;;
-  Darwin:x86_64) host=macos-x86_64 ;;
   Linux:x86_64) host=linux-x86_64 ;;
   Linux:aarch64 | Linux:arm64) host=linux-arm64 ;;
   *)

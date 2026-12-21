@@ -297,7 +297,7 @@ xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app      # on
 xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app # on Windows
 ```
 
-Cross-target Cargo fallback ceilings (until `xqua` `v0.5.1` adds cross-linkers, `wasm32` target-scoped rustflags, and `--target-dir` uplift):
+Cross-target Cargo fallback ceilings (pinned on `xqua` `v0.8.0`; revisit when `xqua` adds cross-linkers, `wasm32` target-scoped rustflags, and `--target-dir` uplift):
 
 ```sh
 xqua clippy --via cargo -p flow-platform-ios -p flow-ios-host -p flow-ios-app --target aarch64-apple-ios-macabi --features flow-platform-ios/embed,flow-platform-ios/dev

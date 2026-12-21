@@ -26,7 +26,7 @@ jobs:
   build:
     name: Build ${{ matrix.host }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-26' && 300 || 180 }}
+    timeout-minutes: 180
     permissions:
       contents: read
     strategy:
@@ -75,7 +75,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: latest
+          version: "0.8.0"
       - name: Exclude xqua home from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
@@ -161,14 +161,6 @@ jobs:
             xqua exec --sandbox off -p xtask --bin xtask -- android --release
             xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
           fi
-          # ceiling: Apple SDK linkers stay on --via cargo. revisit: native xqua Apple cross linkers.
-          if [ "${{ matrix.host }}" = "macos-arm64" ]; then
-            rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
-            xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
-            xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
-            xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
-            xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-macabi
-          fi
       - name: Package the distribution archive
         shell: bash
         run: |
@@ -240,17 +232,6 @@ jobs:
               cp -a "$src/symbols" "$dest/symbols"
             done
           fi
-          if [ "${{ matrix.host }}" = "macos-arm64" ]; then
-            copy_ios() {
-              local triple=$1 dir=$2 bin=$3
-              mkdir -p "$stage/runtime/ios/$dir"
-              cp "target/$triple/release/$bin" "$stage/runtime/ios/$dir/$bin"
-            }
-            copy_ios aarch64-apple-ios iphoneos flow-ios-app
-            copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-app
-            copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-host
-            copy_ios aarch64-apple-ios-macabi maccatalyst flow-ios-host
-          fi
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           full=$(git rev-parse HEAD)
           commit=${full:0:7}
@@ -261,8 +242,6 @@ jobs:
           require=tui
           if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
             require=tui,web,android,android-symbols
-          elif [ "${{ matrix.host }}" = "macos-arm64" ]; then
-            require=tui,ios
           fi
           xqua build -p xtask
           xqua exec -p xtask --bin xtask -- component-pack \
@@ -293,9 +272,72 @@ jobs:
           path: dist/upload-${{ matrix.host }}/ # directory contents, artifact root
           if-no-files-found: error
 
+  build-ios:
+    name: Build ios (macos-arm64)
+    runs-on: macos-26
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: "0.8.0"
+      - name: Fetch dependencies
+        shell: bash
+        run: xqua fetch --json
+      - name: Build iOS runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          # ceiling: Apple SDK linkers stay on --via cargo. revisit: native xqua Apple cross linkers.
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
+          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
+          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
+          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
+          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-macabi
+      - name: Package iOS component archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="dist/stage-ios/flow"
+          rm -rf dist/stage-ios dist/upload-ios
+          copy_ios() {
+            local triple=$1 dir=$2 bin=$3
+            mkdir -p "$stage/runtime/ios/$dir"
+            cp "target/$triple/release/$bin" "$stage/runtime/ios/$dir/$bin"
+          }
+          copy_ios aarch64-apple-ios iphoneos flow-ios-app
+          copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-app
+          copy_ios aarch64-apple-ios-sim iphonesimulator flow-ios-host
+          copy_ios aarch64-apple-ios-macabi maccatalyst flow-ios-host
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          full=$(git rev-parse HEAD)
+          commit=${full:0:7}
+          case "$commit" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+            *) echo "FLOW_GIT_SHA must be seven hex digits, got $commit" >&2; exit 1 ;;
+          esac
+          xqua build -p xtask
+          xqua exec -p xtask --bin xtask -- component-pack \
+            --dist "$stage" \
+            --out "dist/upload-ios" \
+            --host macos-arm64 \
+            --version "$version" \
+            --commit "$commit" \
+            --require ios
+      - name: Upload iOS component archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-ios-macos-arm64
+          path: dist/upload-ios/
+          if-no-files-found: error
+
   release:
     name: Publish the GitHub Release
-    needs: build
+    needs: [build, build-ios]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

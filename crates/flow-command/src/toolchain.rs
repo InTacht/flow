@@ -10,8 +10,8 @@
 //!    [`MIN_XQUA_VERSION`].
 //! 3. Otherwise Flow checks its managed binary under
 //!    `<FLOW_HOME>/toolchains/xqua/<PINNED_XQUA_VERSION>/xqua` (default
-//!    `~/.flow/toolchains/xqua/0.7.0/xqua` on Unix or
-//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.7.0\xqua.exe` on Windows) and, when
+//!    `~/.flow/toolchains/xqua/0.8.0/xqua` on Unix or
+//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.8.0\xqua.exe` on Windows) and, when
 //!    `auto_install` is requested and `FLOW_OFFLINE` is unset, lazily downloads
 //!    and SHA-256 verifies [`PINNED_XQUA_VERSION`] from GitHub Releases, sharing
 //!    the standard `~/.xqua` home cache.
@@ -34,8 +34,8 @@ use tar::Archive;
 use crate::{self_update, ui};
 
 const XQUA_REPO: &str = "InTacht/xqua";
-const PINNED_XQUA_VERSION: &str = "0.7.0";
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 7, 0);
+const PINNED_XQUA_VERSION: &str = "0.8.0";
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 8, 0);
 const MAX_XQUA_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024;
 
@@ -580,7 +580,8 @@ mod tests {
         assert!(!version_meets_minimum((0, 6, 0)));
         assert!(!version_meets_minimum((0, 6, 1)));
         assert!(!version_meets_minimum((0, 6, 2)));
-        assert!(version_meets_minimum((0, 7, 0)));
+        assert!(!version_meets_minimum((0, 7, 0)));
+        assert!(version_meets_minimum((0, 8, 0)));
         assert!(version_meets_minimum((1, 0, 0)));
     }
 
@@ -615,7 +616,7 @@ mod tests {
         );
         assert_eq!(
             custom,
-            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.7.0").join(xqua_bin_name()))
+            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.8.0").join(xqua_bin_name()))
         );
 
         let fallback = managed_xqua_path_with(
@@ -634,7 +635,7 @@ mod tests {
                 expected_root
                     .join("toolchains")
                     .join("xqua")
-                    .join("0.7.0")
+                    .join("0.8.0")
                     .join(xqua_bin_name())
             )
         );
