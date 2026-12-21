@@ -109,6 +109,8 @@ pub mod webview;
 // The derive macros name `::flow_kernel`, also in this crate's own tests.
 extern crate self as flow_kernel;
 
+#[doc(hidden)]
+pub use ops::{Template, TemplateProp};
 /// The values registered native components take and emit (props, events,
 /// command arguments): JSON.
 pub use serde_json::Value as JsonValue;

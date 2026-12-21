@@ -25,6 +25,7 @@ import CoreResource from "./core-resource";
 import CoreReveal from "./core-reveal";
 import CoreShader from "./core-shader";
 import CoreShaderEffects from "./core-shader-effects";
+import CoreTemplates from "./core-templates";
 import AssetImports from "./asset-imports";
 import ModuleUrl from "./module-url";
 import WebLoad from "./web-load";
@@ -56,6 +57,7 @@ const cases: Record<string, () => JSX.Element> = {
   "core-reveal": CoreReveal,
   "core-shader": CoreShader,
   "core-shader-effects": CoreShaderEffects,
+  "core-templates": CoreTemplates,
   "module-url": ModuleUrl,
   "steps": Steps,
   "web-load": WebLoad,
