@@ -455,6 +455,19 @@ impl HostValue for Color {
     }
 }
 
+impl HostValue for crate::SourceLocation {
+    /// Parses `<file>:<line>:<col>` from a string.
+    fn decode<I: HostInput>(input: &I, _: &mut HostCx) -> Option<Self> {
+        input
+            .as_string()
+            .and_then(|s| crate::SourceLocation::parse(&s))
+    }
+
+    fn ts_type(_: &mut TsTypes) -> String {
+        "string".into()
+    }
+}
+
 /// `None` when there is no value: the prop is cleared.
 impl<T: HostValue> HostValue for Option<T> {
     fn decode<I: HostInput>(input: &I, cx: &mut HostCx) -> Option<Self> {

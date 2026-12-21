@@ -26,6 +26,9 @@ pub struct BundleOptions {
     pub minify: bool,
     /// A development build, as `appInfo()` reports it.
     pub development: bool,
+    /// Inject dev-only JSX source locations (`__flowSource`) onto host elements.
+    /// Off by default so release and package builds emit zero overhead.
+    pub source_locations: bool,
     /// The app's id, name, version and build number in place of
     /// `flow.json`'s, as `appInfo()` reports them.
     pub app: AppInfo,
@@ -693,6 +696,7 @@ pub async fn bundle_async(options: &BundleOptions) -> Result<Bundle, BundleError
             error: plugin_error.clone(),
             assets: assets.clone(),
             hot: false,
+            source_locations: options.source_locations,
             tailwind,
             entry: entry.clone(),
             natives: natives.clone(),
@@ -1167,6 +1171,7 @@ fn make_hot_bundler(setup: HotBundlerSetup<'_>) -> Result<Bundler, BundleError> 
             error: setup.plugin_error,
             assets: setup.assets,
             hot: true,
+            source_locations: true,
             tailwind: setup.tailwind,
             entry: setup.entry,
             natives: setup.natives,

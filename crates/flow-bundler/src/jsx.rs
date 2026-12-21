@@ -178,6 +178,7 @@ fn imported_primitives(program: &Program<'_>) -> HashMap<String, Compiled> {
 /// Compiles the JSX of `program` (TypeScript already removed; `scoping`
 /// its scopes). `prologue` is JS run first (the entry's setup). Errors come
 /// back rendered with a code frame of `source`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn transform<'a>(
     allocator: &'a Allocator,
     program: &mut Program<'a>,
@@ -185,10 +186,15 @@ pub(crate) fn transform<'a>(
     source: &str,
     prologue: Option<&str>,
     meta_path: Option<&str>,
+    source_file: Option<&str>,
     modules: &crate::compile::NativeModules,
 ) -> Result<(), String> {
+    let line_starts = source_file.map(|_| line_starts(source));
     let mut compiler = Compiler {
         meta_path,
+        source_file,
+        source,
+        line_starts,
         allocator,
         scoping,
         scopes: Vec::new(),
@@ -612,11 +618,44 @@ struct Compiler<'a, 's> {
     primitives: HashMap<String, Compiled>,
     /// The module's path in the app: `import.meta.url` becomes its URL.
     meta_path: Option<&'s str>,
+    /// Dev-only source file label injected as `__flowSource` on host elements.
+    source_file: Option<&'s str>,
+    /// Original source text (used to compute 1-based column for `__flowSource`).
+    source: &'s str,
+    /// Byte offsets of each line start, built only when `source_file` is `Some`.
+    line_starts: Option<Vec<usize>>,
     /// The descriptions of the module's static subtrees, declared at its
     /// top (`{HOLE}t<index>`).
     templates: Vec<String>,
     /// Their indexes, by description: identical subtrees share one.
     template_ids: HashMap<String, usize>,
+}
+
+/// Byte offsets where each 1-based line begins.
+fn line_starts(source: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    for (idx, b) in source.bytes().enumerate() {
+        if b == b'\n' {
+            starts.push(idx + 1);
+        }
+    }
+    starts
+}
+
+impl<'a, 's> Compiler<'a, 's> {
+    /// Formats `<file>:<line>:<col>` (1-based) when `source_file` is enabled.
+    fn source_loc(&self, offset: u32) -> Option<String> {
+        let file = self.source_file?;
+        let starts = self.line_starts.as_deref()?;
+        let pos = (offset as usize).min(self.source.len());
+        let line_idx = starts
+            .partition_point(|&start| start <= pos)
+            .saturating_sub(1);
+        let line_start = starts[line_idx];
+        let col = self.source[line_start..pos].chars().count() + 1;
+        let normalized = file.replace('\\', "/");
+        Some(format!("{normalized}:{}:{col}", line_idx + 1))
+    }
 }
 
 /// Whether `e` is `import.meta.url`.
@@ -925,6 +964,12 @@ impl<'a> Compiler<'a, '_> {
             props.push(format!("{}: {value}", key(name)));
             weight += 1;
         }
+        if !names.contains(&"__flowSource")
+            && let Some(loc) = self.source_loc(el.opening_element.span.start)
+        {
+            props.push(format!("{}: {}", key("__flowSource"), quote(&loc)));
+            weight += 1;
+        }
         let mut desc = format!("[{}, ", quote(core));
         if props.is_empty() {
             desc.push_str("null");
@@ -1009,6 +1054,8 @@ impl<'a> Compiler<'a, '_> {
             _ => true,
         });
         let opening = el.opening_element.unbox();
+        let opening_start = opening.span.start;
+        let mut has_source = false;
         for attr in opening.attributes {
             match attr {
                 JSXAttributeItem::Attribute(a) => {
@@ -1016,6 +1063,9 @@ impl<'a> Compiler<'a, '_> {
                     let Some(name) = self.attr_name(&a.name) else {
                         continue;
                     };
+                    if name == "__flowSource" {
+                        has_source = true;
+                    }
                     if name == "children" && has_children {
                         continue;
                     }
@@ -1046,6 +1096,9 @@ impl<'a> Compiler<'a, '_> {
                     body.push_str(&format!("{spread}({v}, {});", g.hole(e)));
                 }
             }
+        }
+        if !has_source && let Some(loc) = self.source_loc(opening_start) {
+            body.push_str(&self.prop(&v, "__flowSource", &quote(&loc)));
         }
         if core != "text" {
             self.check_unshown_text(core, &el.children);
@@ -1654,9 +1707,36 @@ mod tests {
             None,
             None,
             Some("App.tsx"),
+            None,
             &crate::compile::NativeModules::new(&[flow_base::registry().into()]),
         )
         .map(|c| c.code)
+    }
+
+    #[test]
+    fn source_locations_emitted_only_when_enabled() {
+        let src = "import { View, Text } from \"@intacht/flow\";\n\
+                   export function App(props: { label: string }) {\n\
+                     return <View><Text>{props.label}</Text><Text>Static</Text></View>;\n\
+                   }\n";
+        let with_loc = crate::compile::compile_native(
+            std::path::Path::new("App.tsx"),
+            SourceType::tsx(),
+            src,
+            None,
+            None,
+            Some("App.tsx"),
+            Some("App.tsx"),
+            &crate::compile::NativeModules::new(&[flow_base::registry().into()]),
+        )
+        .unwrap()
+        .code;
+        assert!(with_loc.contains("__flowSource"), "{with_loc}");
+        assert!(with_loc.contains("App.tsx:3:8"), "{with_loc}");
+        assert!(with_loc.contains("App.tsx:3:14"), "{with_loc}");
+        assert!(with_loc.contains("App.tsx:3:40"), "{with_loc}");
+        let without_loc = compile(src).unwrap();
+        assert!(!without_loc.contains("__flowSource"), "{without_loc}");
     }
 
     /// A compile error's message on one line (the report wraps it).

@@ -403,7 +403,7 @@ pub(crate) fn parse_schemes(text: &str) -> Result<Vec<String>, String> {
 }
 
 pub(crate) fn tree_json(node: &TreeNode) -> Value {
-    json!({
+    let mut obj = json!({
         "id": node.id,
         "kind": node.kind,
         "testID": node.test_id,
@@ -419,28 +419,45 @@ pub(crate) fn tree_json(node: &TreeNode) -> Value {
         "disabled": node.disabled,
         "selected": node.selected,
         "children": node.children.iter().map(tree_json).collect::<Vec<_>>(),
-    })
+    });
+    if let Some(source) = &node.source {
+        obj.as_object_mut().expect("object").insert(
+            "source".into(),
+            json!({ "file": source.file, "line": source.line, "col": source.col }),
+        );
+    }
+    obj
 }
 
 fn layout_json(layout: &LayoutReport) -> Value {
     match layout {
         LayoutReport::One {
             selector,
+            source,
             x,
             y,
             width,
             height,
             hidden,
             clipped,
-        } => json!({
-            "selector": selector,
-            "x": x,
-            "y": y,
-            "width": width,
-            "height": height,
-            "hidden": hidden,
-            "clipped": clipped,
-        }),
+        } => {
+            let mut obj = json!({
+                "selector": selector,
+                "x": x,
+                "y": y,
+                "width": width,
+                "height": height,
+                "hidden": hidden,
+                "clipped": clipped,
+            });
+            if let Some(source) = source {
+                obj.as_object_mut().expect("object").insert(
+                    "source".into(),
+                    json!({ "file": source.file, "line": source.line, "col": source.col }),
+                );
+            }
+            obj
+        }
         LayoutReport::Tree(tree) => tree_json(tree),
     }
 }

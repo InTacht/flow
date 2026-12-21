@@ -154,6 +154,7 @@ fn build(
         split: false,
         ui_sets: sets.clone(),
         development: true,
+        source_locations: true,
         asset_root_from,
         ..Default::default()
     })

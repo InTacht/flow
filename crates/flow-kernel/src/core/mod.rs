@@ -6789,6 +6789,13 @@ impl<M: TextEngine> Core<M> {
                     }
                 }
             }
+            Prop::SourceLocation(value) => {
+                let props = node.props.get_or_insert_default();
+                if props.source != value {
+                    props.source = value;
+                    flags |= dirty::VIEW_PROPS;
+                }
+            }
             Prop::CopyText(value) => {
                 if node.copy_text != value {
                     node.copy_text = value;

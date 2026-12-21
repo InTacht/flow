@@ -275,6 +275,7 @@ fn compile_with(
         entry: entry.to_path_buf(),
         minify: release,
         development: !release,
+        source_locations: !release,
         split,
         ui_sets: crate::ui_sets().to_vec(),
         app,

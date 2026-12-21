@@ -457,6 +457,37 @@ pub struct Ripple {
     pub foreground: bool,
 }
 
+/// Development-mode JSX source location (`<file>:<line>:<col>`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SourceLocation {
+    /// App-relative path (forward slashes).
+    pub file: Arc<str>,
+    /// 1-based line number.
+    pub line: u32,
+    /// 1-based column number.
+    pub col: u32,
+}
+
+impl SourceLocation {
+    /// Parses `<file>:<line>:<col>` from the last two `:` delimiters so
+    /// Windows drive letters (`C:\...`) stay intact. Requires non-empty
+    /// `file` and positive `line` and `col`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let mut parts = raw.rsplitn(3, ':');
+        let col: u32 = parts.next()?.parse().ok()?;
+        let line: u32 = parts.next()?.parse().ok()?;
+        let file = parts.next()?;
+        if file.is_empty() || line == 0 || col == 0 {
+            return None;
+        }
+        Some(Self {
+            file: Arc::from(file),
+            line,
+            col,
+        })
+    }
+}
+
 /// Non-style properties of a view that only the platform needs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ViewProps {
@@ -487,6 +518,8 @@ pub struct ViewProps {
     pub accessibility: Accessibility,
     /// `testID`: an identifier for UI tests.
     pub test_id: Option<Arc<str>>,
+    /// Dev-only JSX source location (`__flowSource`), absent in release builds.
+    pub source: Option<SourceLocation>,
     /// `sharedElement`: tag matched with the other screen.
     pub shared_element: Option<Arc<str>>,
     /// `sharedTransition`, in milliseconds.
@@ -1028,4 +1061,28 @@ impl LayoutAnimation {
         )),
         delete: Some(LayoutTransition::new(LayoutCurve::Linear, 700.0)),
     };
+}
+
+#[cfg(test)]
+mod source_location_tests {
+    use super::SourceLocation;
+
+    #[test]
+    fn parses_unix_and_windows_locations() {
+        let unix = SourceLocation::parse("src/App.tsx:12:5").unwrap();
+        assert_eq!(unix.file.as_ref(), "src/App.tsx");
+        assert_eq!(unix.line, 12);
+        assert_eq!(unix.col, 5);
+
+        let win = SourceLocation::parse(r"C:\app\src\App.tsx:3:9").unwrap();
+        assert_eq!(win.file.as_ref(), r"C:\app\src\App.tsx");
+        assert_eq!(win.line, 3);
+        assert_eq!(win.col, 9);
+
+        assert!(SourceLocation::parse(":1:1").is_none());
+        assert!(SourceLocation::parse("App.tsx:0:1").is_none());
+        assert!(SourceLocation::parse("App.tsx:1:0").is_none());
+        assert!(SourceLocation::parse("App.tsx:abc:1").is_none());
+        assert!(SourceLocation::parse("App.tsx:1").is_none());
+    }
 }

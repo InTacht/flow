@@ -111,6 +111,7 @@ extern crate self as flow_kernel;
 
 #[doc(hidden)]
 pub use ops::{Template, TemplateProp};
+pub use props::SourceLocation;
 /// The values registered native components take and emit (props, events,
 /// command arguments): JSON.
 pub use serde_json::Value as JsonValue;

@@ -58,6 +58,7 @@ struct CachedTransform {
     module_type: ModuleType,
     theme_gen: u64,
     prologue: Option<String>,
+    source_locations: bool,
     source: String,
     code: String,
     map: rolldown_sourcemap::SourceMap,
@@ -131,6 +132,8 @@ pub(crate) struct FlowPlugin {
     /// Development bundle with hot module replacement: components and
     /// contexts of app modules are registered with the hot runtime.
     pub(crate) hot: bool,
+    /// Inject dev-only JSX source locations (`__flowSource`).
+    pub(crate) source_locations: bool,
     /// The app's themes (`flow.json`).
     pub(crate) tailwind: Arc<ThemeSetup>,
     /// The entry module (it sets up the themes).
@@ -859,6 +862,7 @@ impl Plugin for FlowPlugin {
                     (c.module_type == *args.module_type
                         && c.theme_gen == self.theme_gen
                         && c.prologue == prologue
+                        && c.source_locations == self.source_locations
                         && c.source.as_str() == args.code.as_str())
                     .then(|| (c.code.clone(), c.map.clone()))
                 })
@@ -878,13 +882,16 @@ impl Plugin for FlowPlugin {
                 log::warn!(target: "flow::build", "{rel}:{}:{}: unknown class `{}`", u.line, u.column, u.class);
             }
         }
+        let rel = self.rel(path);
+        let source_file = self.source_locations.then_some(rel.as_str());
         let compiled = compile_native(
             path,
             source_type,
             args.code,
             prologue.as_deref(),
             hot_key.as_deref(),
-            Some(&self.rel(path)),
+            Some(&rel),
+            source_file,
             &self.modules,
         )
         .map_err(|detail| self.fail(path, &detail))?;
@@ -901,6 +908,7 @@ impl Plugin for FlowPlugin {
                     module_type: args.module_type.clone(),
                     theme_gen: self.theme_gen,
                     prologue,
+                    source_locations: self.source_locations,
                     source: args.code.as_str().to_owned(),
                     code: compiled.code.clone(),
                     map: compiled.map.clone(),

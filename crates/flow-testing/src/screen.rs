@@ -308,6 +308,7 @@ struct View {
     parent: Option<NodeId>,
     events: EventMask,
     test_id: Option<Arc<str>>,
+    source: Option<flow_kernel::SourceLocation>,
     label: Option<Arc<str>>,
     text: Option<String>,
     frame: Bounds<Points>,
@@ -771,6 +772,7 @@ impl Screen {
             MountItem::ViewProps { id, props } => {
                 let view = self.nodes.entry(*id).or_default();
                 view.test_id = props.test_id.clone();
+                view.source = props.source.clone();
                 view.label = props.accessibility.label.clone();
                 view.role = props.accessibility.role;
                 view.disabled = props.accessibility.state.disabled;
@@ -1234,6 +1236,23 @@ impl Screen {
             bounds: node.bounds,
             hidden: node.hidden,
             clipped,
+        }))
+    }
+
+    /// Dev-mode JSX source location of the single view matching `selector`.
+    pub fn source(&self, selector: &str) -> Result<Option<SourceLocation>, String> {
+        let parsed = Selector::parse(selector)?;
+        let id = match self.resolve(&parsed)[..] {
+            [id] => id,
+            [] => return Ok(None),
+            ref all => return Err(format!("`{selector}` matches {} views", all.len())),
+        };
+        Ok(self.nodes.get(&id).and_then(|v| {
+            v.source.as_ref().map(|s| SourceLocation {
+                file: s.file.to_string(),
+                line: s.line,
+                col: s.col,
+            })
         }))
     }
 
@@ -3730,6 +3749,17 @@ impl Screen {
     }
 }
 
+/// Dev-mode JSX source location on a [`TreeNode`] or layout report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceLocation {
+    /// App-relative source path (forward slashes).
+    pub file: String,
+    /// 1-based line number.
+    pub line: u32,
+    /// 1-based column number.
+    pub col: u32,
+}
+
 /// One view in [`Screen::semantic_tree`]: layout, accessibility and `testID`.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -3740,6 +3770,8 @@ pub struct TreeNode {
     pub kind: String,
     /// Its `testID`.
     pub test_id: Option<String>,
+    /// Dev-mode JSX source location (`__flowSource`), absent in release builds.
+    pub source: Option<SourceLocation>,
     /// Its accessibility role, absent without one.
     pub role: Option<String>,
     /// Its `accessibilityLabel`.
@@ -3807,6 +3839,13 @@ impl Screen {
             id,
             kind,
             test_id: test_id.or_else(|| view.and_then(|v| v.test_id.as_deref().map(str::to_owned))),
+            source: view.and_then(|v| {
+                v.source.as_ref().map(|s| SourceLocation {
+                    file: s.file.to_string(),
+                    line: s.line,
+                    col: s.col,
+                })
+            }),
             role: view.and_then(|v| {
                 (v.role != AccessibilityRole::None).then(|| v.role.js_name().to_owned())
             }),
