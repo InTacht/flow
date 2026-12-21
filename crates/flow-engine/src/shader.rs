@@ -1358,7 +1358,11 @@ impl ShaderView {
                 continue;
             }
             if i == newest && r.serial > self.frame.serial {
-                let data = r.buffer.slice(..).get_mapped_range();
+                let data = r
+                    .buffer
+                    .slice(..)
+                    .get_mapped_range()
+                    .expect("mapped readback");
                 self.frame.pixels.clear();
                 self.frame.pixels.extend_from_slice(&data);
                 drop(data);
@@ -2051,7 +2055,10 @@ mod tests {
                 renderer.queue.submit([encoder.finish()]);
                 buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
                 let _ = renderer.device.poll(wgpu::PollType::wait_indefinitely());
-                let data = buffer.slice(..).get_mapped_range();
+                let data = buffer
+                    .slice(..)
+                    .get_mapped_range()
+                    .expect("mapped readback");
                 return (0..height as usize)
                     .map(|y| {
                         (0..width as usize)
