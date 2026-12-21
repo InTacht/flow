@@ -59,7 +59,7 @@ function fakeMount(runtime) {
 test("start runs dependencies first; an update reruns the changed module and its importers, dependencies first", () => {
   const { hot } = setup();
   const log = [];
-  const natives = { flow: { name: "native" } };
+  const natives = { "@intacht/flow": { name: "native" } };
   let native, lib;
   hot.define("util.js", (module, exports) => { log.push("util 1"); exports.value = 1; });
   hot.define("lib.js", (module, exports, require) => {

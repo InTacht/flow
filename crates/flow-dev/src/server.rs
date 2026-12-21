@@ -157,6 +157,8 @@ struct Shared {
     on_event: Box<dyn Fn(ClientEvent) + Send + Sync>,
     /// A test session ([`DevServer::test_session`]).
     test: AtomicBool,
+    /// Hosts apply builds as they come ([`DevServer::set_auto_reload`]).
+    auto_reload: AtomicBool,
     /// Live inspect on `flow run` / `flow dev`: hosts take steps, and the
     /// app keeps its own storage, network and clock ([`DevServer::inspect_session`]).
     inspect_only: AtomicBool,
@@ -238,6 +240,7 @@ impl DevServer {
             clients: AtomicUsize::new(0),
             on_event: Box::new(on_event),
             test: AtomicBool::new(false),
+            auto_reload: AtomicBool::new(false),
             inspect_only: AtomicBool::new(false),
             testers: Mutex::default(),
             steps: Mutex::default(),
@@ -337,6 +340,13 @@ impl DevServer {
     /// need ([`DevServer::step`]).
     pub fn test_session(&self) {
         self.shared.test.store(true, Ordering::Relaxed);
+    }
+
+    /// Hosts connecting from now on are told to apply each build as it comes
+    /// (`flow run --auto-reload`, `flow dev --auto-reload`). Ignored for pure
+    /// test sessions ([`DevServer::test_session`]). Off by default.
+    pub fn set_auto_reload(&self, on: bool) {
+        self.shared.auto_reload.store(on, Ordering::Relaxed);
     }
 
     /// Live inspect on `flow run` / `flow dev`. Hosts take steps, as in a
@@ -894,12 +904,16 @@ async fn serve_client(mut socket: WebSocket, shared: Arc<Shared>) -> Result<(), 
         );
         BundleFormat::Source
     };
+    let test = shared.test.load(Ordering::Relaxed);
+    let auto_reload = (!test || shared.inspect_only.load(Ordering::Relaxed))
+        && shared.auto_reload.load(Ordering::Relaxed);
     send(
         &mut socket,
         &ServerMessage::Hello {
             protocol: PROTOCOL_VERSION,
             session: shared.session,
-            test: shared.test.load(Ordering::Relaxed),
+            test,
+            auto_reload,
         },
     )
     .await?;

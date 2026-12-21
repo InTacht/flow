@@ -11,7 +11,9 @@ use rolldown::{
     Bundler, BundlerOptions, InputItem, OutputFormat, Platform, RawMinifyOptions, SourceMapType,
     plugin::Pluginable,
 };
-use rolldown_common::{ChunkFilenamesOutputOption, CodeSplittingMode, Output};
+use rolldown_common::{
+    ChunkFilenamesOutputOption, CodeSplittingMode, ExperimentalOptions, Output, ScanMode,
+};
 
 use crate::{app_dir::app_dir, compile, compile::strip_ansi, plugin};
 
@@ -696,6 +698,9 @@ pub async fn bundle_async(options: &BundleOptions) -> Result<Bundle, BundleError
             natives: natives.clone(),
             preloads: None,
             modules: Arc::new(compile::NativeModules::new(&options.ui_sets)),
+            transform_cache: None,
+            theme_gen: 0,
+            incremental_deps: None,
         })],
     )
     .map_err(|e| BundleError::new(e.into_vec()))?;
@@ -1062,12 +1067,83 @@ pub async fn bundle_hot_async(
     let capabilities = capabilities(&app)?;
     let links = app_links(&app)?;
     let resolve = ResolveSetup::read(&app)?.with_flowm(&app)?;
+    let modules = Arc::new(compile::NativeModules::new(ui_sets));
+    let mut bundler = make_hot_bundler(HotBundlerSetup {
+        entry,
+        cwd,
+        app: app.clone(),
+        tailwind,
+        resolve: &resolve,
+        modules,
+        plugin_error: plugin_error.clone(),
+        assets: assets.clone(),
+        natives: natives.clone(),
+        preloads: preloads.clone(),
+        incremental: None,
+    })?;
+    let output = bundler.generate().await.map_err(|e| {
+        match plugin_error.lock().expect("error lock").take() {
+            Some(message) => BundleError::other(message),
+            None => BundleError::new(e.into_vec()),
+        }
+    })?;
+    let raw_assets = std::mem::take(&mut *assets.lock().expect("assets lock"));
+    let natives = std::mem::take(&mut *natives.lock().expect("natives lock"));
+    let preloads = std::mem::take(&mut *preloads.lock().expect("preloads lock"));
+    assemble_hot_bundle(
+        output,
+        &bundler,
+        HotAssembly {
+            app: &app,
+            natives,
+            preloads,
+            raw_assets,
+            capabilities,
+            links,
+            start,
+        },
+    )
+}
+
+struct HotIncrementalSetup {
+    transform_cache: Arc<Mutex<plugin::TransformCache>>,
+    theme_gen: u64,
+    deps: Arc<Mutex<plugin::IncrementalDeps>>,
+}
+
+struct HotBundlerSetup<'a> {
+    entry: PathBuf,
+    cwd: PathBuf,
+    app: PathBuf,
+    tailwind: Arc<plugin::ThemeSetup>,
+    resolve: &'a ResolveSetup,
+    modules: Arc<compile::NativeModules>,
+    plugin_error: Arc<Mutex<Option<String>>>,
+    assets: Arc<Mutex<Vec<PathBuf>>>,
+    natives: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    preloads: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    incremental: Option<HotIncrementalSetup>,
+}
+
+fn make_hot_bundler(setup: HotBundlerSetup<'_>) -> Result<Bundler, BundleError> {
+    let (experimental, transform_cache, theme_gen, incremental_deps) = match setup.incremental {
+        Some(inc) => (
+            Some(ExperimentalOptions {
+                incremental_build: Some(true),
+                ..Default::default()
+            }),
+            Some(inc.transform_cache),
+            inc.theme_gen,
+            Some(inc.deps),
+        ),
+        None => (None, None, 0, None),
+    };
     let mut bundler_options = BundlerOptions {
         input: Some(vec![InputItem {
-            import: entry.to_string_lossy().into_owned(),
+            import: setup.entry.to_string_lossy().into_owned(),
             ..Default::default()
         }]),
-        cwd: Some(cwd.clone()),
+        cwd: Some(setup.cwd.clone()),
         dir: Some(".".into()),
         // One CommonJS chunk per module: modules can be replaced one by
         // one, and imports are read at use (`dep.name`), so a module run
@@ -1079,32 +1155,275 @@ pub async fn bundle_hot_async(
         // exporting module too, which then runs again.
         treeshake: rolldown_common::TreeshakeOptions::Boolean(false),
         sourcemap: Some(SourceMapType::Hidden),
+        experimental,
         ..Default::default()
     };
-    resolve.apply(&mut bundler_options, false);
-    let mut bundler = Bundler::with_plugins(
+    setup.resolve.apply(&mut bundler_options, false);
+    Bundler::with_plugins(
         bundler_options,
         vec![Pluginable::new_shared(plugin::FlowPlugin {
-            root: cwd.clone(),
-            asset_root: app.clone(),
-            error: plugin_error.clone(),
-            assets: assets.clone(),
+            root: setup.cwd,
+            asset_root: setup.app,
+            error: setup.plugin_error,
+            assets: setup.assets,
             hot: true,
-            tailwind,
-            entry: entry.clone(),
-            natives: natives.clone(),
-            preloads: Some(preloads.clone()),
-            modules: Arc::new(compile::NativeModules::new(ui_sets)),
+            tailwind: setup.tailwind,
+            entry: setup.entry,
+            natives: setup.natives,
+            preloads: Some(setup.preloads),
+            modules: setup.modules,
             split: false,
+            transform_cache,
+            theme_gen,
+            incremental_deps,
         })],
     )
-    .map_err(|e| BundleError::new(e.into_vec()))?;
-    let output = bundler.generate().await.map_err(|e| {
-        match plugin_error.lock().expect("error lock").take() {
-            Some(message) => BundleError::other(message),
-            None => BundleError::new(e.into_vec()),
+    .map_err(|e| BundleError::new(e.into_vec()))
+}
+
+fn extract_live_module_ids(output: &rolldown::BundleOutput) -> Vec<String> {
+    output
+        .assets
+        .iter()
+        .filter_map(|a| match a {
+            Output::Chunk(c) => Some(c.module_ids.iter().map(|m| m.as_str().to_owned())),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Persistent hot-reload bundler that reuses its Tokio runtime, native module
+/// table, per-file JSX/Tailwind transform cache, and Rolldown incremental
+/// module graph across edits, so editing 1 file only re-parses and
+/// re-transforms that file instead of the entire project.
+pub struct HotBundler {
+    runtime: tokio::runtime::Runtime,
+    entry: PathBuf,
+    cwd: PathBuf,
+    app: PathBuf,
+    modules: Arc<compile::NativeModules>,
+    transform_cache: Arc<Mutex<plugin::TransformCache>>,
+    theme_gen: u64,
+    state: Option<HotBundlerState>,
+}
+
+struct HotBundlerState {
+    bundler: Bundler,
+    plugin_error: Arc<Mutex<Option<String>>>,
+    deps: Arc<Mutex<plugin::IncrementalDeps>>,
+    capabilities: Option<flow_kernel::access::Capabilities>,
+    links: flow_kernel::url_scheme::AppLinks,
+    config_stamps: Vec<(PathBuf, Option<FileStamp>)>,
+    /// Canonical source module path -> (Rolldown watch_files id, stamp).
+    /// Excludes static asset files tracked in [`Self::asset_stamps`].
+    module_stamps: std::collections::HashMap<PathBuf, (String, FileStamp)>,
+    /// Shipped asset path -> canonical path and lightweight stamp.
+    asset_stamps: std::collections::HashMap<PathBuf, AssetEntry>,
+    last_bundle: Option<HotBundle>,
+    last_build: Instant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    hash: u64,
+}
+
+/// Maximum bytes read from each end of a static asset when sampling its content
+/// for same-length, same-mtime edits. Keeps unhinted asset checks O(1) per
+/// file regardless of asset size while hashing small assets (`<= 8 KiB`) in full.
+const ASSET_SAMPLE_BYTES: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AssetStamp {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    sample_hash: u64,
+}
+
+#[derive(Debug, Clone)]
+struct AssetEntry {
+    canon: PathBuf,
+    stamp: Option<AssetStamp>,
+}
+
+fn fnv1a_update(h: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *h ^= u64::from(b);
+        *h = h.wrapping_mul(0x100000001b3);
+    }
+}
+
+fn fast_bytes_hash(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    fnv1a_update(&mut h, bytes);
+    h
+}
+
+fn asset_sample_hash(path: &std::path::Path, len: u64) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut buf = [0u8; ASSET_SAMPLE_BYTES];
+    if len <= (ASSET_SAMPLE_BYTES as u64) * 2 {
+        loop {
+            let n = file.read(&mut buf).ok()?;
+            if n == 0 {
+                break;
+            }
+            fnv1a_update(&mut h, &buf[..n]);
         }
-    })?;
+    } else {
+        let mut remaining = ASSET_SAMPLE_BYTES;
+        while remaining > 0 {
+            let n = file.read(&mut buf[..remaining]).ok()?;
+            if n == 0 {
+                break;
+            }
+            fnv1a_update(&mut h, &buf[..n]);
+            remaining -= n;
+        }
+        file.seek(SeekFrom::End(-(ASSET_SAMPLE_BYTES as i64)))
+            .ok()?;
+        let mut remaining = ASSET_SAMPLE_BYTES;
+        while remaining > 0 {
+            let n = file.read(&mut buf[..remaining]).ok()?;
+            if n == 0 {
+                break;
+            }
+            fnv1a_update(&mut h, &buf[..n]);
+            remaining -= n;
+        }
+    }
+    Some(h)
+}
+
+fn asset_stamp(path: &std::path::Path) -> Option<AssetStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let len = meta.len();
+    let sample_hash = asset_sample_hash(path, len)?;
+    Some(AssetStamp {
+        modified: meta.modified().ok(),
+        len,
+        sample_hash,
+    })
+}
+
+fn asset_stamp_changed(
+    path: &std::path::Path,
+    prev: Option<&AssetStamp>,
+    check_hash: bool,
+) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return prev.is_some();
+    };
+    if !meta.is_file() {
+        return prev.is_some();
+    }
+    let Some(prev) = prev else {
+        return true;
+    };
+    if meta.len() != prev.len || meta.modified().ok() != prev.modified {
+        return true;
+    }
+    if check_hash {
+        return asset_sample_hash(path, meta.len()) != Some(prev.sample_hash);
+    }
+    false
+}
+
+fn file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(FileStamp {
+        modified: meta.modified().ok(),
+        len: meta.len(),
+        hash: fast_bytes_hash(&bytes),
+    })
+}
+
+fn file_stamp_changed(path: &std::path::Path, prev: &FileStamp, check_hash: bool) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return true;
+    };
+    if !meta.is_file() {
+        return true;
+    }
+    if meta.len() != prev.len || meta.modified().ok() != prev.modified {
+        return true;
+    }
+    if check_hash {
+        let Ok(bytes) = std::fs::read(path) else {
+            return true;
+        };
+        return fast_bytes_hash(&bytes) != prev.hash;
+    }
+    false
+}
+
+fn collect_config_stamps(
+    app: &std::path::Path,
+    cwd: &std::path::Path,
+) -> Vec<(PathBuf, Option<FileStamp>)> {
+    let mut paths = vec![
+        app.join("flow.json"),
+        app.join(crate::flowm::LOCK),
+        app.join("package.json"),
+    ];
+    if cwd != app {
+        paths.push(cwd.join("package.json"));
+    }
+    if let Ok(config) = crate::app_dir::read(&app.join("flow.json"))
+        && let Ok(config) = serde_json::from_str::<serde_json::Value>(&config)
+        && let Some(theme) = config.get("theme").and_then(|v| v.as_str())
+    {
+        paths.push(app.join(theme));
+    }
+    paths.extend(flow_i18n::locale_files(app));
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|p| {
+            let stamp = file_stamp(&p);
+            (p, stamp)
+        })
+        .collect()
+}
+
+struct HotAssembly<'a> {
+    app: &'a std::path::Path,
+    natives: std::collections::BTreeSet<String>,
+    preloads: std::collections::BTreeSet<String>,
+    raw_assets: Vec<PathBuf>,
+    capabilities: Option<flow_kernel::access::Capabilities>,
+    links: flow_kernel::url_scheme::AppLinks,
+    start: Instant,
+}
+
+fn assemble_hot_bundle(
+    output: rolldown::BundleOutput,
+    bundler: &Bundler,
+    meta: HotAssembly<'_>,
+) -> Result<HotBundle, BundleError> {
+    let HotAssembly {
+        app,
+        natives,
+        preloads,
+        raw_assets,
+        capabilities,
+        links,
+        start,
+    } = meta;
     let mut modules = Vec::new();
     let mut entry_id = None;
     for asset in output.assets {
@@ -1126,13 +1445,12 @@ pub async fn bundle_hot_async(
             embedded,
         });
     }
-    let mut assets: Vec<PathBuf> = std::mem::take(&mut *assets.lock().expect("assets lock"))
+    let mut assets: Vec<PathBuf> = raw_assets
         .into_iter()
-        .filter_map(|p| p.strip_prefix(&app).ok().map(PathBuf::from))
+        .filter_map(|p| p.strip_prefix(app).ok().map(PathBuf::from))
         .collect();
     assets.sort();
     assets.dedup();
-    let natives = std::mem::take(&mut *natives.lock().expect("natives lock"));
     if let Some(warning) = ungranted_host(
         modules.iter().map(|m| m.code.as_str()),
         capabilities.as_ref(),
@@ -1142,17 +1460,354 @@ pub async fn bundle_hot_async(
     Ok(HotBundle {
         modules,
         natives: natives.into_iter().collect(),
-        preloads: std::mem::take(&mut *preloads.lock().expect("preloads lock"))
-            .into_iter()
-            .collect(),
+        preloads: preloads.into_iter().collect(),
         entry: entry_id.ok_or_else(|| BundleError::other("bundle produced no entry chunk"))?,
         assets,
-        watch_files: watch_files(&bundler, &app),
-        asset_root: app,
+        watch_files: watch_files(bundler, app),
+        asset_root: app.to_path_buf(),
         capabilities,
         links,
         elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
     })
+}
+
+impl HotBundler {
+    /// Creates a persistent hot bundler for `entry`.
+    pub fn new(
+        entry: &std::path::Path,
+        ui_sets: &[flow_kernel::element::description::SetDescription],
+    ) -> Result<Self, BundleError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map_err(BundleError::other)?;
+        let entry = dunce::canonicalize(entry).map_err(|e| {
+            BundleError::other(format!("entry not found: {}: {e}", entry.display()))
+        })?;
+        let cwd = entry
+            .parent()
+            .ok_or_else(|| BundleError::other("entry has no parent directory"))?
+            .to_path_buf();
+        let app = app_dir(&cwd);
+        let modules = Arc::new(compile::NativeModules::new(ui_sets));
+        Ok(Self {
+            runtime,
+            entry,
+            cwd,
+            app,
+            modules,
+            transform_cache: Arc::new(Mutex::new(plugin::TransformCache::default())),
+            theme_gen: 0,
+            state: None,
+        })
+    }
+
+    /// Rebuilds the development bundle, automatically detecting modified files.
+    pub fn rebuild(&mut self) -> Result<HotBundle, BundleError> {
+        self.rebuild_inner(None)
+    }
+
+    /// Rebuilds the development bundle given file paths reported by a watcher.
+    pub fn rebuild_changed(&mut self, changed_paths: &[PathBuf]) -> Result<HotBundle, BundleError> {
+        self.rebuild_inner(Some(changed_paths))
+    }
+
+    fn rebuild_inner(&mut self, hinted: Option<&[PathBuf]>) -> Result<HotBundle, BundleError> {
+        let start = Instant::now();
+        let current_config = collect_config_stamps(&self.app, &self.cwd);
+        let hinted_raw: std::collections::HashSet<&std::path::Path> =
+            hinted.into_iter().flatten().map(PathBuf::as_path).collect();
+        let hinted_canon: std::collections::HashSet<PathBuf> = hinted
+            .into_iter()
+            .flatten()
+            .map(|p| dunce::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+
+        // Decide whether we can run an incremental partial scan on the cached Bundler.
+        let plan = if let Some(state) = &self.state {
+            let config_unchanged = state.config_stamps == current_config;
+            let check_hash =
+                hinted.is_none() && state.last_build.elapsed() < std::time::Duration::from_secs(2);
+            let assets_unchanged = config_unchanged
+                && state.asset_stamps.iter().all(|(p, entry)| {
+                    !hinted_raw.contains(p.as_path())
+                        && !hinted_canon.contains(&entry.canon)
+                        && !asset_stamp_changed(p, entry.stamp.as_ref(), check_hash)
+                });
+            if !config_unchanged || !assets_unchanged {
+                None
+            } else {
+                let mut changed_ids = Vec::new();
+                let mut changed_paths = Vec::new();
+                let mut deleted = false;
+                for (path, (id, stamp)) in &state.module_stamps {
+                    if !path.is_file() {
+                        deleted = true;
+                        break;
+                    }
+                    let is_hinted = hinted_canon.contains(path);
+                    if is_hinted || file_stamp_changed(path, stamp, check_hash) {
+                        changed_ids.push(id.clone());
+                        changed_paths.push(path.clone());
+                    }
+                }
+                if deleted {
+                    None
+                } else {
+                    Some((changed_ids, changed_paths))
+                }
+            }
+        } else {
+            None
+        };
+
+        if let Some((changed_ids, changed_paths)) = plan {
+            let state = self.state.as_mut().expect("state checked");
+            if changed_ids.is_empty()
+                && let Some(prev) = &state.last_bundle
+            {
+                let mut bundle = prev.clone();
+                bundle.elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+                return Ok(bundle);
+            }
+            *state.plugin_error.lock().expect("error lock") = None;
+            state
+                .deps
+                .lock()
+                .expect("deps lock")
+                .invalidate_modules(changed_ids.iter().map(String::as_str));
+            let scan_ids = changed_ids.iter().map(|s| s.as_str().into()).collect();
+            let output = self
+                .runtime
+                .block_on(
+                    state
+                        .bundler
+                        .incremental_generate(ScanMode::Partial(scan_ids)),
+                )
+                .map_err(
+                    |e| match state.plugin_error.lock().expect("error lock").take() {
+                        Some(message) => BundleError::other(message),
+                        None => BundleError::new(e.into_vec()),
+                    },
+                );
+            let output = match output {
+                Ok(output) => output,
+                Err(err) => {
+                    // Mark changed paths dirty so fixing the error triggers a rebuild.
+                    for p in &changed_paths {
+                        if let Some((_, stamp)) = state.module_stamps.get_mut(p) {
+                            stamp.len = u64::MAX;
+                        }
+                    }
+                    return Err(err);
+                }
+            };
+            let live_ids = extract_live_module_ids(&output);
+            let live_set: std::collections::HashSet<&str> =
+                live_ids.iter().map(String::as_str).collect();
+            let (natives, preloads, raw_assets) = state
+                .deps
+                .lock()
+                .expect("deps lock")
+                .prune_and_collect(&live_set);
+            let bundle = assemble_hot_bundle(
+                output,
+                &state.bundler,
+                HotAssembly {
+                    app: &self.app,
+                    natives,
+                    preloads,
+                    raw_assets: raw_assets.clone(),
+                    capabilities: state.capabilities.clone(),
+                    links: state.links.clone(),
+                    start,
+                },
+            )?;
+            self.transform_cache
+                .lock()
+                .expect("transform cache lock")
+                .retain_live(&live_set);
+            // Reuse stamps for unchanged assets; only sample newly added ones.
+            let mut next_assets = std::collections::HashMap::with_capacity(raw_assets.len());
+            for path in raw_assets {
+                if next_assets.contains_key(&path) {
+                    continue;
+                }
+                if let Some(prev) = state.asset_stamps.get(&path) {
+                    next_assets.insert(path, prev.clone());
+                } else {
+                    let canon = dunce::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                    let stamp = asset_stamp(&path);
+                    next_assets.insert(path, AssetEntry { canon, stamp });
+                }
+            }
+            let asset_canons: std::collections::HashSet<&std::path::Path> =
+                next_assets.values().map(|e| e.canon.as_path()).collect();
+            let changed_set: std::collections::HashSet<&std::path::Path> =
+                changed_paths.iter().map(PathBuf::as_path).collect();
+            // Refresh stamps for currently live source modules, reusing
+            // canonical paths and stamps for unchanged modules and skipping
+            // static assets tracked in `next_assets`.
+            let id_to_canon: std::collections::HashMap<&str, PathBuf> = state
+                .module_stamps
+                .iter()
+                .map(|(canon, (id, _))| (id.as_str(), canon.clone()))
+                .collect();
+            let mut next_modules = std::collections::HashMap::with_capacity(live_ids.len());
+            for id in &live_ids {
+                if id.starts_with('\0') {
+                    continue;
+                }
+                let canon = if let Some(c) = id_to_canon.get(id.as_str()) {
+                    c.clone()
+                } else {
+                    let path = PathBuf::from(id);
+                    if !path.is_file() {
+                        continue;
+                    }
+                    dunce::canonicalize(&path).unwrap_or(path)
+                };
+                if asset_canons.contains(canon.as_path()) {
+                    continue;
+                }
+                let stamp = if !changed_set.contains(canon.as_path())
+                    && let Some((_, old)) = state.module_stamps.get(&canon)
+                {
+                    old.clone()
+                } else if let Some(s) = file_stamp(&canon) {
+                    s
+                } else {
+                    continue;
+                };
+                next_modules.insert(canon, (id.clone(), stamp));
+            }
+            state.module_stamps = next_modules;
+            state.asset_stamps = next_assets;
+            state.last_bundle = Some(bundle.clone());
+            state.last_build = Instant::now();
+            return Ok(bundle);
+        }
+
+        // Full rebuild (initial build, config/asset change, or deleted file).
+        let config_changed = self
+            .state
+            .as_ref()
+            .is_some_and(|s| s.config_stamps != current_config);
+        let tailwind = tailwind_setup(&self.app, true, &AppInfo::default())?;
+        let capabilities = capabilities(&self.app)?;
+        let links = app_links(&self.app)?;
+        let resolve = ResolveSetup::read(&self.app)?.with_flowm(&self.app)?;
+        if config_changed {
+            self.theme_gen += 1;
+            self.transform_cache
+                .lock()
+                .expect("transform cache lock")
+                .clear();
+        }
+        let natives = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+        let preloads = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+        let plugin_error = Arc::new(Mutex::new(None));
+        let assets = Arc::new(Mutex::new(Vec::new()));
+        let deps = Arc::new(Mutex::new(plugin::IncrementalDeps::default()));
+        let mut bundler = make_hot_bundler(HotBundlerSetup {
+            entry: self.entry.clone(),
+            cwd: self.cwd.clone(),
+            app: self.app.clone(),
+            tailwind,
+            resolve: &resolve,
+            modules: self.modules.clone(),
+            plugin_error: plugin_error.clone(),
+            assets,
+            natives,
+            preloads,
+            incremental: Some(HotIncrementalSetup {
+                transform_cache: self.transform_cache.clone(),
+                theme_gen: self.theme_gen,
+                deps: deps.clone(),
+            }),
+        })?;
+        let output = self
+            .runtime
+            .block_on(bundler.incremental_generate(ScanMode::Full))
+            .map_err(|e| match plugin_error.lock().expect("error lock").take() {
+                Some(message) => BundleError::other(message),
+                None => BundleError::new(e.into_vec()),
+            })?;
+        let live_ids = extract_live_module_ids(&output);
+        let live_set: std::collections::HashSet<&str> =
+            live_ids.iter().map(String::as_str).collect();
+        let (natives, preloads, raw_assets) =
+            deps.lock().expect("deps lock").prune_and_collect(&live_set);
+        let bundle = assemble_hot_bundle(
+            output,
+            &bundler,
+            HotAssembly {
+                app: &self.app,
+                natives,
+                preloads,
+                raw_assets: raw_assets.clone(),
+                capabilities: capabilities.clone(),
+                links: links.clone(),
+                start,
+            },
+        )?;
+        self.transform_cache
+            .lock()
+            .expect("transform cache lock")
+            .retain_live(&live_set);
+        let prev_state = self.state.as_ref();
+        let check_hash = hinted.is_none()
+            && prev_state
+                .is_some_and(|s| s.last_build.elapsed() < std::time::Duration::from_secs(2));
+        let mut asset_stamps = std::collections::HashMap::with_capacity(raw_assets.len());
+        for path in raw_assets {
+            if asset_stamps.contains_key(&path) {
+                continue;
+            }
+            if let Some(prev) = prev_state.and_then(|s| s.asset_stamps.get(&path))
+                && !hinted_raw.contains(path.as_path())
+                && !hinted_canon.contains(&prev.canon)
+                && !asset_stamp_changed(&path, prev.stamp.as_ref(), check_hash)
+            {
+                asset_stamps.insert(path, prev.clone());
+            } else {
+                let canon = dunce::canonicalize(&path).unwrap_or_else(|_| path.clone());
+                let stamp = asset_stamp(&path);
+                asset_stamps.insert(path, AssetEntry { canon, stamp });
+            }
+        }
+        let asset_canons: std::collections::HashSet<&std::path::Path> =
+            asset_stamps.values().map(|e| e.canon.as_path()).collect();
+        let mut module_stamps = std::collections::HashMap::with_capacity(live_ids.len());
+        for id in &live_ids {
+            if id.starts_with('\0') {
+                continue;
+            }
+            let path = PathBuf::from(id);
+            if !path.is_file() {
+                continue;
+            }
+            let canon = dunce::canonicalize(&path).unwrap_or(path);
+            if asset_canons.contains(canon.as_path()) {
+                continue;
+            }
+            if let Some(stamp) = file_stamp(&canon) {
+                module_stamps.insert(canon, (id.clone(), stamp));
+            }
+        }
+        self.state = Some(HotBundlerState {
+            bundler,
+            plugin_error,
+            deps,
+            capabilities,
+            links,
+            config_stamps: current_config,
+            module_stamps,
+            asset_stamps,
+            last_bundle: Some(bundle.clone()),
+            last_build: Instant::now(),
+        });
+        Ok(bundle)
+    }
 }
 
 #[cfg(test)]
@@ -2245,6 +2900,515 @@ mod tests {
         )
         .unwrap();
         bundle_hot(&dir.join("App.tsx"), &ui_sets).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hot_bundler_incremental_rebuild_matches_fresh_bundle_hot() {
+        let dir = app("hot-bundler-incremental");
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>v1</Text>; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("App.tsx"),
+            "import { mount, View } from \"@intacht/flow\";\nimport { Leaf } from \"./leaf\";\n\
+             function App() { return <View><Leaf /></View>; }\nmount(App);\n",
+        )
+        .unwrap();
+        let entry = dir.join("App.tsx");
+        let mut hb = HotBundler::new(&entry, &[]).unwrap();
+
+        let assert_matches_fresh = |got: &HotBundle, label: &str| {
+            let fresh = bundle_hot(&entry, &[]).unwrap();
+            assert_eq!(got.entry, fresh.entry, "{label}: entry");
+            assert_eq!(got.natives, fresh.natives, "{label}: natives");
+            assert_eq!(got.preloads, fresh.preloads, "{label}: preloads");
+            assert_eq!(got.assets, fresh.assets, "{label}: assets");
+            assert_eq!(
+                got.capabilities, fresh.capabilities,
+                "{label}: capabilities"
+            );
+            let mut got_mods: Vec<(&str, &str)> = got
+                .modules
+                .iter()
+                .map(|m| (m.id.as_str(), m.code.as_str()))
+                .collect();
+            let mut fresh_mods: Vec<(&str, &str)> = fresh
+                .modules
+                .iter()
+                .map(|m| (m.id.as_str(), m.code.as_str()))
+                .collect();
+            got_mods.sort();
+            fresh_mods.sort();
+            assert_eq!(got_mods, fresh_mods, "{label}: modules");
+        };
+
+        // 1. Initial build.
+        let b1 = hb.rebuild().unwrap();
+        assert_matches_fresh(&b1, "initial");
+
+        // 2. Unchanged rebuild returns identical bundle with Unchanged patch.
+        let b_same = hb.rebuild().unwrap();
+        assert!(matches!(b_same.patch(&b1), HotPatch::Unchanged));
+
+        // 3. Edit leaf module (partial scan).
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>v2</Text>; }\n",
+        )
+        .unwrap();
+        let b2 = hb.rebuild_changed(&[dir.join("leaf.tsx")]).unwrap();
+        assert_matches_fresh(&b2, "leaf-edit");
+        assert!(matches!(b2.patch(&b1), HotPatch::Update { .. }));
+
+        // 4. Add a native import (`buffer`) in leaf, then remove it.
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nimport { Buffer } from \"buffer\";\n\
+             export function Leaf() { return <Text>{Buffer.from(\"hi\").toString()}</Text>; }\n",
+        )
+        .unwrap();
+        let b3 = hb.rebuild_changed(&[dir.join("leaf.tsx")]).unwrap();
+        assert_matches_fresh(&b3, "add-native");
+        assert!(b3.natives.iter().any(|n| n == "buffer"));
+
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>v4</Text>; }\n",
+        )
+        .unwrap();
+        let b4 = hb.rebuild_changed(&[dir.join("leaf.tsx")]).unwrap();
+        assert_matches_fresh(&b4, "remove-native");
+        assert!(!b4.natives.iter().any(|n| n == "buffer"));
+
+        // 5. Syntax error recovers cleanly on next fix.
+        std::fs::write(dir.join("leaf.tsx"), "export function Leaf( { broken").unwrap();
+        assert!(hb.rebuild_changed(&[dir.join("leaf.tsx")]).is_err());
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>fixed</Text>; }\n",
+        )
+        .unwrap();
+        let b5 = hb.rebuild_changed(&[dir.join("leaf.tsx")]).unwrap();
+        assert_matches_fresh(&b5, "recover-error");
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hot_bundler_evicts_deleted_and_unimported_modules_from_transform_cache() {
+        let dir = app("hot-transform-cache-evict");
+        std::fs::write(
+            dir.join("a.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function A() { return <Text>A</Text>; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("b.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function B() { return <Text>B</Text>; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("App.tsx"),
+            "import { mount, View } from \"@intacht/flow\";\n\
+             import { A } from \"./a\";\n\
+             import { B } from \"./b\";\n\
+             function App() { return <View><A /><B /></View>; }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+
+        let entry = dir.join("App.tsx");
+        let a_id = dunce::canonicalize(dir.join("a.tsx"))
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let b_id = dunce::canonicalize(dir.join("b.tsx"))
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+
+        let mut hb = HotBundler::new(&entry, &[]).unwrap();
+        let _ = hb.rebuild().unwrap();
+        {
+            let cache = hb.transform_cache.lock().unwrap();
+            assert_eq!(cache.len(), 3);
+            assert!(cache.contains_key(&a_id));
+            assert!(cache.contains_key(&b_id));
+        }
+
+        // Unimport `a.tsx` via incremental rebuild -> evicted from TransformCache.
+        std::fs::write(
+            &entry,
+            "import { mount, View } from \"@intacht/flow\";\n\
+             import { B } from \"./b\";\n\
+             function App() { return <View><B /></View>; }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+        let _ = hb.rebuild_changed(std::slice::from_ref(&entry)).unwrap();
+        {
+            let cache = hb.transform_cache.lock().unwrap();
+            assert_eq!(cache.len(), 2);
+            assert!(!cache.contains_key(&a_id));
+            assert!(cache.contains_key(&b_id));
+        }
+
+        // Remove import and delete `b.tsx` from disk -> full rebuild evicts `b.tsx`.
+        std::fs::write(
+            &entry,
+            "import { mount, View } from \"@intacht/flow\";\n\
+             function App() { return <View />; }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+        std::fs::remove_file(dir.join("b.tsx")).unwrap();
+        let _ = hb.rebuild().unwrap();
+        {
+            let cache = hb.transform_cache.lock().unwrap();
+            assert_eq!(cache.len(), 1);
+            assert!(!cache.contains_key(&b_id));
+        }
+
+        // Config/theme change clears stale theme_gen entries and keeps only live ones.
+        std::fs::write(
+            dir.join("flow.json"),
+            r##"{ "name": "Evict", "tailwind": { "colors": { "brand": "#123456" } } }"##,
+        )
+        .unwrap();
+        let _ = hb.rebuild().unwrap();
+        assert_eq!(hb.theme_gen, 1);
+        assert_eq!(hb.transform_cache.lock().unwrap().len(), 1);
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn hot_bundler_tracks_assets_separately_and_detects_in_place_updates() {
+        let dir = app("hot-asset-stamps");
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let make_png = |w: u32, h: u32| {
+            let mut out = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+            out.extend(w.to_be_bytes());
+            out.extend(h.to_be_bytes());
+            out.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+            out
+        };
+        let icon_path = dir.join("assets/icon.png");
+        let clip_path = dir.join("assets/clip.mp4");
+        let extra_path = dir.join("assets/extra.png");
+        std::fs::write(&icon_path, make_png(40, 30)).unwrap();
+        // Large enough to exercise bounded head+tail sampling (> 8 KiB).
+        let mut clip_bytes = vec![0x11u8; 32 * 1024];
+        clip_bytes[32 * 1024 - 1] = 0x22;
+        std::fs::write(&clip_path, &clip_bytes).unwrap();
+        std::fs::write(&extra_path, make_png(16, 16)).unwrap();
+        std::fs::write(
+            dir.join("leaf.tsx"),
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>v1</Text>; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("App.tsx"),
+            "import { mount, View, Image } from \"@intacht/flow\";\n\
+             import icon from \"./assets/icon.png\";\n\
+             import clip from \"./assets/clip.mp4\";\n\
+             import { Leaf } from \"./leaf\";\n\
+             export const used = [icon, clip];\n\
+             function App() { return <View><Image src={icon} /><Leaf /></View>; }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+
+        let entry = dir.join("App.tsx");
+        let leaf = dir.join("leaf.tsx");
+        let mut hb = HotBundler::new(&entry, &[]).unwrap();
+        let has_dims = |bundle: &HotBundle, w: u32, h: u32| {
+            let script = bundle.script().0;
+            script.contains(&format!("width: {w}")) && script.contains(&format!("height: {h}"))
+        };
+        let b1 = hb.rebuild().unwrap();
+        assert_eq!(b1.assets.len(), 2);
+        assert!(has_dims(&b1, 40, 30), "{}", b1.script().0);
+
+        // Assets live in `asset_stamps`, never duplicated in `module_stamps`.
+        let icon_canon = dunce::canonicalize(&icon_path).unwrap();
+        let clip_canon = dunce::canonicalize(&clip_path).unwrap();
+        {
+            let state = hb.state.as_ref().unwrap();
+            assert_eq!(state.asset_stamps.len(), 2);
+            assert!(!state.module_stamps.contains_key(&icon_canon));
+            assert!(!state.module_stamps.contains_key(&clip_canon));
+        }
+
+        // Editing TSX preserves asset_stamps and matches fresh bundle.
+        std::fs::write(
+            &leaf,
+            "import { Text } from \"@intacht/flow\";\nexport function Leaf() { return <Text>v2</Text>; }\n",
+        )
+        .unwrap();
+        let b2 = hb.rebuild_changed(std::slice::from_ref(&leaf)).unwrap();
+        assert_eq!(b2.assets, b1.assets);
+        assert!(has_dims(&b2, 40, 30));
+
+        // Same-length in-place PNG overwrite detected on unhinted `rebuild()`.
+        std::fs::write(&icon_path, make_png(80, 60)).unwrap();
+        let b3 = hb.rebuild().unwrap();
+        assert!(
+            has_dims(&b3, 80, 60),
+            "unhinted rebuild should pick up updated PNG dimensions: {}",
+            b3.script().0
+        );
+
+        // Same-length in-place PNG overwrite detected on hinted `rebuild_changed`.
+        std::fs::write(&icon_path, make_png(120, 90)).unwrap();
+        let b4 = hb
+            .rebuild_changed(std::slice::from_ref(&icon_path))
+            .unwrap();
+        assert!(
+            has_dims(&b4, 120, 90),
+            "hinted rebuild should pick up updated PNG dimensions: {}",
+            b4.script().0
+        );
+
+        // Adding and removing asset imports updates `asset_stamps` incrementally.
+        std::fs::write(
+            &entry,
+            "import { mount, View, Image } from \"@intacht/flow\";\n\
+             import extra from \"./assets/extra.png\";\n\
+             import { Leaf } from \"./leaf\";\n\
+             export const used = [extra];\n\
+             function App() { return <View><Image src={extra} /><Leaf /></View>; }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+        let b5 = hb.rebuild_changed(std::slice::from_ref(&entry)).unwrap();
+        assert_eq!(b5.assets, vec![PathBuf::from("assets/extra.png")]);
+        assert_eq!(hb.state.as_ref().unwrap().asset_stamps.len(), 1);
+
+        // Deleting a tracked asset invalidates and reports an error rather than returning stale cache.
+        std::fs::remove_file(&extra_path).unwrap();
+        assert!(hb.rebuild().is_err());
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Run with `xqua test --release -p flow-bundler --lib bundle::tests::bench_hot_incremental_rebuild -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_hot_incremental_rebuild() {
+        let dir = app("bench-hot-incremental");
+        let n_files = 80usize;
+        let mut imports = String::new();
+        let mut children = String::new();
+        for i in 0..n_files {
+            imports.push_str(&format!("import {{ Comp{i} }} from \"./c{i}\";\n"));
+            children.push_str(&format!("<Comp{i} />"));
+            std::fs::write(
+                dir.join(format!("c{i}.tsx")),
+                format!(
+                    "import {{ View, Text, signal }} from \"@intacht/flow\";\n\
+                     export function Comp{i}() {{\n\
+                       const s = signal({i});\n\
+                       return <View class=\"flex-row items-center gap-2 p-2 bg-white rounded-md\">\
+                         <Text class=\"text-sm font-medium text-neutral-900\">Item {i}: {{() => s.get()}}</Text>\
+                         <Text class=\"text-xs text-neutral-500\">Subtitle {i}</Text>\
+                       </View>;\n\
+                     }}\n"
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            dir.join("App.tsx"),
+            format!(
+                "import {{ mount, View }} from \"@intacht/flow\";\n{imports}\
+                 function App() {{ return <View class=\"flex-col p-4\">{children}</View>; }}\n\
+                 mount(App);\n"
+            ),
+        )
+        .unwrap();
+        let entry = dir.join("App.tsx");
+        let target = dir.join("c0.tsx");
+
+        let mut hb = HotBundler::new(&entry, &[]).unwrap();
+        let _ = hb.rebuild().unwrap();
+
+        let edits = 5usize;
+        let mut old_total = std::time::Duration::ZERO;
+        let mut new_total = std::time::Duration::ZERO;
+        for step in 0..edits {
+            std::fs::write(
+                &target,
+                format!(
+                    "import {{ View, Text, signal }} from \"@intacht/flow\";\n\
+                     export function Comp0() {{\n\
+                       const s = signal({step});\n\
+                       return <View class=\"flex-row items-center gap-2 p-2 bg-white rounded-md\">\
+                         <Text class=\"text-sm font-medium text-neutral-900\">Edited {step}: {{() => s.get()}}</Text>\
+                         <Text class=\"text-xs text-neutral-500\">Subtitle 0</Text>\
+                       </View>;\n\
+                     }}\n"
+                ),
+            )
+            .unwrap();
+
+            let t0 = Instant::now();
+            let fresh = bundle_hot(&entry, &[]).unwrap();
+            old_total += t0.elapsed();
+
+            let t1 = Instant::now();
+            let inc = hb.rebuild_changed(std::slice::from_ref(&target)).unwrap();
+            new_total += t1.elapsed();
+            assert_eq!(fresh.modules.len(), inc.modules.len());
+        }
+        println!(
+            "HMR rebuild ({n_files} TSX modules, 1 file edited, avg of {edits}): fresh_bundle_hot={:?}, hot_bundler_incremental={:?}, speedup={:.2}x",
+            old_total / edits as u32,
+            new_total / edits as u32,
+            old_total.as_secs_f64() / new_total.as_secs_f64().max(1e-12)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Run with `xqua test --release -p flow-bundler --lib bundle::tests::bench_hot_incremental_rebuild_with_assets -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_hot_incremental_rebuild_with_assets() {
+        let dir = app("bench-hot-incremental-assets");
+        let assets_dir = dir.join("assets");
+        std::fs::create_dir_all(&assets_dir).unwrap();
+
+        // 40 static assets x 5 MiB = 200 MiB (20 PNG images + 20 MP4 clips).
+        let n_assets = 40usize;
+        let asset_size = 5 * 1024 * 1024usize;
+        let mut png_buf = vec![0u8; asset_size];
+        let mut png_hdr = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png_hdr.extend(640u32.to_be_bytes());
+        png_hdr.extend(480u32.to_be_bytes());
+        png_hdr.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        png_buf[..png_hdr.len()].copy_from_slice(&png_hdr);
+        let mp4_buf = vec![0x42u8; asset_size];
+
+        let mut asset_imports = String::new();
+        let mut asset_refs = String::new();
+        for i in 0..n_assets {
+            if i < n_assets / 2 {
+                let name = format!("img{i}.png");
+                png_buf[asset_size - 1] = i as u8;
+                std::fs::write(assets_dir.join(&name), &png_buf).unwrap();
+                asset_imports.push_str(&format!("import a{i} from \"./assets/{name}\";\n"));
+            } else {
+                let name = format!("clip{i}.mp4");
+                std::fs::write(assets_dir.join(&name), &mp4_buf).unwrap();
+                asset_imports.push_str(&format!("import a{i} from \"./assets/{name}\";\n"));
+            }
+            if i > 0 {
+                asset_refs.push_str(", ");
+            }
+            asset_refs.push_str(&format!("a{i}"));
+        }
+
+        let n_files = 80usize;
+        let mut imports = String::new();
+        let mut children = String::new();
+        for i in 0..n_files {
+            imports.push_str(&format!("import {{ Comp{i} }} from \"./c{i}\";\n"));
+            children.push_str(&format!("<Comp{i} />"));
+            std::fs::write(
+                dir.join(format!("c{i}.tsx")),
+                format!(
+                    "import {{ View, Text, signal }} from \"@intacht/flow\";\n\
+                     export function Comp{i}() {{\n\
+                       const s = signal({i});\n\
+                       return <View class=\"flex-row items-center gap-2 p-2 bg-white rounded-md\">\
+                         <Text class=\"text-sm font-medium text-neutral-900\">Item {i}: {{() => s.get()}}</Text>\
+                         <Text class=\"text-xs text-neutral-500\">Subtitle {i}</Text>\
+                       </View>;\n\
+                     }}\n"
+                ),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            dir.join("App.tsx"),
+            format!(
+                "import {{ mount, View }} from \"@intacht/flow\";\n{asset_imports}{imports}\
+                 export const allAssets = [{asset_refs}];\n\
+                 function App() {{ return <View class=\"flex-col p-4\">{children}</View>; }}\n\
+                 mount(App);\n"
+            ),
+        )
+        .unwrap();
+        let entry = dir.join("App.tsx");
+        let target = dir.join("c0.tsx");
+
+        let t_init = Instant::now();
+        let mut hb = HotBundler::new(&entry, &[]).unwrap();
+        let init_bundle = hb.rebuild().unwrap();
+        let init_elapsed = t_init.elapsed();
+        assert_eq!(init_bundle.assets.len(), n_assets);
+
+        let edits = 5usize;
+        let mut fresh_total = std::time::Duration::ZERO;
+        let mut hinted_total = std::time::Duration::ZERO;
+        let mut unhinted_total = std::time::Duration::ZERO;
+        for step in 0..edits {
+            std::fs::write(
+                &target,
+                format!(
+                    "import {{ View, Text, signal }} from \"@intacht/flow\";\n\
+                     export function Comp0() {{\n\
+                       const s = signal({step});\n\
+                       return <View class=\"flex-row items-center gap-2 p-2 bg-white rounded-md\">\
+                         <Text class=\"text-sm font-medium text-neutral-900\">Hinted {step}: {{() => s.get()}}</Text>\
+                         <Text class=\"text-xs text-neutral-500\">Subtitle 0</Text>\
+                       </View>;\n\
+                     }}\n"
+                ),
+            )
+            .unwrap();
+
+            let t0 = Instant::now();
+            let fresh = bundle_hot(&entry, &[]).unwrap();
+            fresh_total += t0.elapsed();
+
+            let t1 = Instant::now();
+            let inc = hb.rebuild_changed(std::slice::from_ref(&target)).unwrap();
+            hinted_total += t1.elapsed();
+            assert_eq!(fresh.modules.len(), inc.modules.len());
+            assert_eq!(inc.assets.len(), n_assets);
+
+            std::fs::write(
+                &target,
+                format!(
+                    "import {{ View, Text, signal }} from \"@intacht/flow\";\n\
+                     export function Comp0() {{\n\
+                       const s = signal({step});\n\
+                       return <View class=\"flex-row items-center gap-2 p-2 bg-white rounded-md\">\
+                         <Text class=\"text-sm font-medium text-neutral-900\">Unhinted {step}: {{() => s.get()}}</Text>\
+                         <Text class=\"text-xs text-neutral-500\">Subtitle 0</Text>\
+                       </View>;\n\
+                     }}\n"
+                ),
+            )
+            .unwrap();
+
+            let t2 = Instant::now();
+            let inc_unhinted = hb.rebuild().unwrap();
+            unhinted_total += t2.elapsed();
+            assert_eq!(fresh.modules.len(), inc_unhinted.modules.len());
+            assert_eq!(inc_unhinted.assets.len(), n_assets);
+        }
+        println!(
+            "HMR rebuild ({n_files} TSX modules + {n_assets}x5MiB=200MiB assets, 1 TSX edited, avg of {edits}): \
+             initial={init_elapsed:?}, fresh_bundle_hot={:?}, hot_hinted={:?}, hot_unhinted={:?}",
+            fresh_total / edits as u32,
+            hinted_total / edits as u32,
+            unhinted_total / edits as u32,
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

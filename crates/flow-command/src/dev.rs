@@ -24,6 +24,13 @@ use crate::{build, logger, ui};
 /// or into a restart when one of them changes the app's Rust code.
 const DEBOUNCE: Duration = Duration::from_millis(30);
 
+#[derive(Clone)]
+struct CachedScript {
+    code: String,
+    source_map: Option<String>,
+    bytecode: Vec<u8>,
+}
+
 /// A running dev server plus the source watcher feeding it.
 pub(crate) struct DevSession {
     entry: PathBuf,
@@ -38,6 +45,11 @@ pub(crate) struct DevSession {
     /// The modules of the last good development build: updates are
     /// computed against it.
     hot: std::cell::RefCell<Option<flow_bundler::HotBundle>>,
+    /// Persistent incremental hot bundler reused across edits.
+    hot_bundler: std::cell::RefCell<Option<flow_bundler::HotBundler>>,
+    /// Cached script and bytecode of the last `hot.script()` so unchanged
+    /// rebuilds skip re-joining modules and recompiling bytecode.
+    last_script: std::cell::RefCell<Option<CachedScript>>,
     /// Files read by the last good build (imports may be outside the app).
     watch_files: std::cell::RefCell<Vec<PathBuf>>,
     /// Good builds so far: the first one is "built", the next "rebuilt".
@@ -47,6 +59,16 @@ pub(crate) struct DevSession {
     rust_root: bool,
     /// Loopback inspect attach. Dropped before the dev server.
     live: Option<crate::visual::LiveAttach>,
+}
+
+/// `flow run --auto-reload` / `flow dev --auto-reload`: hosts apply each
+/// build as it comes without prompting.
+static AUTO_RELOAD: AtomicBool = AtomicBool::new(false);
+
+/// Makes development sessions started from now on tell their hosts to reload
+/// on every build ([`DevServer::set_auto_reload`]).
+pub(crate) fn set_auto_reload(on: bool) {
+    AUTO_RELOAD.store(on, Ordering::Relaxed);
 }
 
 /// Where a dev server listens.
@@ -97,6 +119,7 @@ impl DevSession {
         server.serve_files(crate::build::crate_assets().map(|a| (a.path, a.source)));
         server.install_commands(install_commands(&app_dir));
         server.set_limits(limits.map(|l| l.to_string()));
+        server.set_auto_reload(AUTO_RELOAD.load(Ordering::Relaxed));
         server.inspect_session();
         // Browsers too, when there is a web runtime to serve (`flow run
         // --target web` builds it in a checkout).
@@ -117,6 +140,8 @@ impl DevSession {
             server,
             devices,
             hot: Default::default(),
+            hot_bundler: Default::default(),
+            last_script: Default::default(),
             watch_files: Default::default(),
             builds: Cell::new(0),
             rust_root,
@@ -255,14 +280,15 @@ impl DevSession {
             // starts the session again, which builds the TSX too: built
             // now, it would check its imports against the old UI sets.
             let deadline = Instant::now() + DEBOUNCE;
+            let mut changed_paths = event.paths.clone();
             let is_rust = |p: &Path| {
                 rust.as_ref()
                     .is_some_and(|app| app.is_rust(p) && !app.in_watch_ignore(p))
             };
-            if rust_changed_until(&rx, deadline, is_rust) {
+            if collect_until_deadline(&rx, deadline, is_rust, &mut changed_paths) {
                 return Err(crate::rust_app::Restart.into());
             }
-            self.rebuild();
+            self.rebuild_with(Some(&changed_paths));
             self.watch_imports(&mut watcher, &mut imported_dirs)?;
         }
     }
@@ -306,6 +332,10 @@ impl DevSession {
     }
 
     fn rebuild(&self) {
+        self.rebuild_with(None);
+    }
+
+    fn rebuild_with(&self, changed_paths: Option<&[PathBuf]>) {
         // A Rust app has no JS: its Rust code's changes restart the session.
         if self.rust_root {
             return;
@@ -337,19 +367,70 @@ impl DevSession {
             }
             return;
         }
-        match build::compile_hot(&self.entry) {
-            Ok((built, hot)) => {
-                self.watch_files.replace(built.watch_files.clone());
-                self.serve_assets(&built);
-                let summary = self.summary(&built);
+        let start = Instant::now();
+        let hot_result: Result<flow_bundler::HotBundle, build::BuildError> = (|| {
+            let mut slot = self.hot_bundler.borrow_mut();
+            let bundler = match slot.as_mut() {
+                Some(b) => b,
+                None => {
+                    let b = flow_bundler::HotBundler::new(&self.entry, &crate::ui_sets())?;
+                    slot.insert(b)
+                }
+            };
+            match changed_paths {
+                Some(paths) => Ok(bundler.rebuild_changed(paths)?),
+                None => Ok(bundler.rebuild()?),
+            }
+        })();
+        match hot_result {
+            Ok(hot) => {
                 // Other capabilities: the app starts again under them.
-                let patch = self
+                let hot_patch = self
                     .hot
                     .borrow()
                     .as_ref()
                     .filter(|previous| previous.capabilities == hot.capabilities)
                     .map(|previous| hot.patch(previous));
-                let patch = match patch {
+                let cached = if matches!(hot_patch, Some(flow_bundler::HotPatch::Unchanged)) {
+                    self.last_script.borrow().clone()
+                } else {
+                    None
+                };
+                let script = match cached {
+                    Some(cached) => cached,
+                    None => {
+                        let (code, source_map) = hot.script();
+                        let bytecode = match flow_js::compile_bytecode_with(
+                            &code,
+                            flow_js::Strip::Source,
+                            &crate::ui_sets(),
+                        ) {
+                            Ok(bytecode) => bytecode,
+                            Err(err) => {
+                                self.failed(err.into());
+                                return;
+                            }
+                        };
+                        let script = CachedScript {
+                            code,
+                            source_map,
+                            bytecode,
+                        };
+                        *self.last_script.borrow_mut() = Some(script.clone());
+                        script
+                    }
+                };
+                let built = build::hot_built(
+                    &hot,
+                    script.code,
+                    script.source_map,
+                    script.bytecode,
+                    start.elapsed(),
+                );
+                self.watch_files.replace(built.watch_files.clone());
+                self.serve_assets(&built);
+                let summary = self.summary(&built);
+                let patch = match hot_patch {
                     Some(flow_bundler::HotPatch::Update { code, source_map }) => {
                         Some((code, source_map))
                     }
@@ -562,19 +643,31 @@ fn start_server(
 /// arriving until `deadline` changes the app's Rust code (`is_rust`; the
 /// first that does ends the wait). Reads change nothing, as in the watch
 /// loop.
+fn collect_until_deadline(
+    rx: &mpsc::Receiver<notify::Event>,
+    deadline: Instant,
+    is_rust: impl Fn(&Path) -> bool,
+    changed_paths: &mut Vec<PathBuf>,
+) -> bool {
+    while let Ok(event) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        if !matches!(event.kind, notify::EventKind::Access(_)) {
+            if event.paths.iter().any(|p| is_rust(p)) {
+                return true;
+            }
+            changed_paths.extend(event.paths);
+        }
+    }
+    false
+}
+
+#[cfg(test)]
 fn rust_changed_until(
     rx: &mpsc::Receiver<notify::Event>,
     deadline: Instant,
     is_rust: impl Fn(&Path) -> bool,
 ) -> bool {
-    while let Ok(event) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        if !matches!(event.kind, notify::EventKind::Access(_))
-            && event.paths.iter().any(|p| is_rust(p))
-        {
-            return true;
-        }
-    }
-    false
+    let mut ignored = Vec::new();
+    collect_until_deadline(rx, deadline, is_rust, &mut ignored)
 }
 
 fn is_source(event: &notify::Event, root: &Path, ignored: &[PathBuf]) -> bool {

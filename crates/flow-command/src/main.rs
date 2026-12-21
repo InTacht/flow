@@ -390,6 +390,13 @@ enum Command {
         /// Serve hot reload to hosts you start yourself.
         #[arg(long, conflicts_with_all = ["target", "device"])]
         server_only: bool,
+        /// Apply each build as soon as it is ready without prompting.
+        #[arg(
+            long,
+            env = "FLOW_AUTO_RELOAD",
+            value_parser = clap::builder::BoolishValueParser::new()
+        )]
+        auto_reload: bool,
     },
     /// Package an installable app from the prebuilt runtime (no Rust
     /// needed). Metadata comes from `flow.json` next to the entry, overridden
@@ -463,6 +470,13 @@ enum Command {
         /// (TSX entries).
         #[arg(long)]
         background: bool,
+        /// Apply each build as soon as it is ready without prompting.
+        #[arg(
+            long,
+            env = "FLOW_AUTO_RELOAD",
+            value_parser = clap::builder::BoolishValueParser::new()
+        )]
+        auto_reload: bool,
     },
     /// Create a signing key: `<name>.secret` (keep it offline for a root)
     /// and `<name>.pub` (what apps trust, for a root).
@@ -916,6 +930,8 @@ impl Command {
 
 /// Runs the command line; errors are printed.
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    raise_open_file_limit();
     // `--target` naming a platform outside FLOW: its executable runs the
     // command (`platforms.rs`).
     let args: Vec<_> = std::env::args_os().collect();
@@ -941,6 +957,66 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Raises the soft limit on open files to the hard one, as far as the
+/// system lets one process go. Bundling opens an app's modules in parallel
+/// (thousands of them behind an icon package's barrel file), and the soft
+/// limit a shell hands down can be as low as 256 (on macOS, for anything
+/// started from a GUI terminal): with enough files open at once the bundle
+/// fails with "Too many open files". The processes the command starts
+/// inherit the raised limit. Where it cannot be raised, the command runs
+/// with the limit it was given.
+#[cfg(unix)]
+fn raise_open_file_limit() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `getrlimit` only writes the limits into `limit`.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return;
+    }
+    let target = match max_files_per_process() {
+        Some(max) => limit.rlim_max.min(max),
+        None => limit.rlim_max,
+    };
+    if target > limit.rlim_cur {
+        limit.rlim_cur = target;
+        // SAFETY: `limit` is a valid `rlimit` whose soft limit is at most
+        // its hard one.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) };
+    }
+}
+
+/// What one process may open on macOS (`kern.maxfilesperproc`): its hard
+/// limit is unlimited by default, and `setrlimit` refuses a soft limit above
+/// this.
+#[cfg(target_os = "macos")]
+fn max_files_per_process() -> Option<libc::rlim_t> {
+    let mut max: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    // SAFETY: the name is NUL-terminated, and `max` and `size` describe a
+    // buffer of one `c_int`, the type of this value.
+    let read = unsafe {
+        libc::sysctlbyname(
+            c"kern.maxfilesperproc".as_ptr(),
+            (&raw mut max).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    libc::rlim_t::try_from(max).ok().filter(|&max| max > 0)
+}
+
+/// Elsewhere the hard limit is what one process may open.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn max_files_per_process() -> Option<libc::rlim_t> {
+    None
 }
 
 /// `--limits`' value ([`flow_kernel::js::HostLimits::parse`]).
@@ -1218,7 +1294,10 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             out,
             release,
             split,
-        } => build::build(&entry, &out, release, split),
+        } => {
+            check::advise(&entry);
+            build::build(&entry, &out, release, split)
+        }
         Command::Check {
             entry,
             tsc,
@@ -1327,8 +1406,10 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             target,
             device,
             server_only,
+            auto_reload,
         } => {
             no_limits_for_rust(&entry, limits)?;
+            dev::set_auto_reload(auto_reload);
             // `--server-only` serves hosts started elsewhere, on other
             // machines too; a host `flow dev` starts is on the network only
             // as `flow run` starts it.
@@ -1382,6 +1463,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 device,
                 asset_url,
             } = *args;
+            check::advise(&entry);
             let mut config = package::read_config(&entry)?;
             config.name = name.or(config.name);
             config.id = id.or(config.id);
@@ -1425,8 +1507,10 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             display,
             background,
             points_per_cell,
+            auto_reload,
         } => {
             no_limits_for_rust(&entry, limits)?;
+            dev::set_auto_reload(auto_reload);
             run::run(
                 &entry,
                 dev::Listen::new(port.unwrap_or_default(), target.uses_network()),
@@ -1868,6 +1952,26 @@ mod command_tests {
             }
         ));
         assert!(Cli::try_parse_from(["flow", "dev", "--server-only", "--target", "ios"]).is_err());
+    }
+
+    #[test]
+    fn auto_reload_is_off_unless_asked_for() {
+        let auto_reload = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Command::Run { auto_reload, .. } | Command::Dev { auto_reload, .. } => auto_reload,
+            _ => unreachable!(),
+        };
+        // `FLOW_AUTO_RELOAD` (read by clap) takes 1/0 as well as true/false.
+        let from_env = std::env::var("FLOW_AUTO_RELOAD").ok();
+        let expected = matches!(from_env.as_deref(), Some("1" | "true" | "yes" | "on"));
+        assert_eq!(auto_reload(&["flow", "run"]), expected);
+        assert_eq!(auto_reload(&["flow", "dev"]), expected);
+        assert!(auto_reload(&["flow", "run", "--auto-reload"]));
+        assert!(auto_reload(&[
+            "flow",
+            "dev",
+            "--auto-reload",
+            "--server-only"
+        ]));
     }
 
     #[test]

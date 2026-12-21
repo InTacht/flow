@@ -266,6 +266,11 @@ pub enum ServerMessage {
         /// need from the first bundle on ([`ServerMessage::Step`]).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         test: bool,
+        /// The developer asked for automatic reloads (`flow run
+        /// --auto-reload`, `flow dev --auto-reload`): hosts apply each build
+        /// as it comes without prompting.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_reload: bool,
     },
     /// What a test session's app starts with (after [`ServerMessage::Hello`],
     /// before the first bundle): the storage it finds, in place of its
@@ -1296,6 +1301,27 @@ mod tests {
                 ui_sets: Some(sets),
                 ..
             } if sets == ["app/native", "app/charts"]
+        ));
+        // A server that omits `auto_reload` keeps it off; one started with
+        // `--auto-reload` sets it to true.
+        let hello: ServerMessage =
+            serde_json::from_str(r#"{"type":"hello","protocol":2,"session":1}"#).unwrap();
+        assert!(matches!(
+            hello,
+            ServerMessage::Hello {
+                auto_reload: false,
+                ..
+            }
+        ));
+        let hello: ServerMessage =
+            serde_json::from_str(r#"{"type":"hello","protocol":2,"session":1,"auto_reload":true}"#)
+                .unwrap();
+        assert!(matches!(
+            hello,
+            ServerMessage::Hello {
+                auto_reload: true,
+                ..
+            }
         ));
     }
 
