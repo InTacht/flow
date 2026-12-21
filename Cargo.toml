@@ -303,7 +303,7 @@ webpki-roots = "0.26"
 rolldown = "=1.2.13"
 rolldown_common = "=1.2.13"
 string_wizard = { version = "=1.2.13", features = ["sourcemap"] }
-oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic", "ast_visit"] }
+oxc = { version = "=0.158.0", features = ["transformer", "codegen", "semantic", "ast_visit"] }
 
 # Apple bindings: default features off. The defaults pull in every header
 # and link frameworks we never use (CloudKit, CoreData, Metal, ...), which
