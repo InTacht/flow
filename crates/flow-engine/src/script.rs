@@ -286,8 +286,8 @@ mod imp {
             self.host.animations_finished(finished);
         }
 
-        pub(crate) fn take_ops(&self, out: &mut Vec<Op>) {
-            self.host.take_ops(out);
+        pub(crate) fn take_ops(&self, out: &mut Vec<Op>, runs: &mut Vec<std::ops::Range<usize>>) {
+            crate::append_taken(out, runs, self.host.take_ops());
             if self.exit_requested.replace(false) {
                 out.push(Op::Command {
                     id: flow_kernel::ROOT_ID,
@@ -370,6 +370,10 @@ mod imp {
 
         pub(crate) fn heap_usage(&self) -> (u64, u64) {
             self.host.heap_usage()
+        }
+
+        pub(crate) fn heap_bytes(&self) -> u64 {
+            self.host.heap_bytes()
         }
 
         pub(crate) fn fatal(&self) -> Option<String> {
@@ -473,7 +477,7 @@ mod stub {
             match *self {}
         }
 
-        pub(crate) fn take_ops(&self, _: &mut Vec<Op>) {
+        pub(crate) fn take_ops(&self, _: &mut Vec<Op>, _: &mut Vec<std::ops::Range<usize>>) {
             match *self {}
         }
 
@@ -550,6 +554,10 @@ mod stub {
         }
 
         pub(crate) fn heap_usage(&self) -> (u64, u64) {
+            match *self {}
+        }
+
+        pub(crate) fn heap_bytes(&self) -> u64 {
             match *self {}
         }
 

@@ -1742,7 +1742,7 @@ mod tests {
             List({ each: [], children: () => null, initialScrollAtEnd: false });
         "#).unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let commands: Vec<_> = ops
             .into_iter()
             .filter_map(|op| match op {
@@ -1796,7 +1796,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let list = ops
             .iter()
             .find_map(|op| match op {
@@ -1868,7 +1868,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let list = ops
             .iter()
             .find_map(|op| match op {
@@ -1926,7 +1926,7 @@ mod tests {
             );
         }
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let made = |wanted: &str| {
             ops.iter()
                 .filter(
@@ -1957,7 +1957,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.clear();
         assert!(
             host.eval_script(
@@ -1966,7 +1966,7 @@ mod tests {
             )
             .unwrap()
         );
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let diffs = diffs(&ops);
         assert_eq!(diffs.len(), 1, "{diffs:?}");
         assert_eq!(diffs[0].as_splice(), Some((3, 0, 1)), "{diffs:?}");
@@ -1993,7 +1993,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.clear();
         assert!(
             host.eval_script(
@@ -2002,7 +2002,7 @@ mod tests {
             )
             .unwrap()
         );
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let diffs = diffs(&ops);
         assert_eq!(diffs.len(), 1, "{diffs:?}");
         assert_eq!(
@@ -2035,7 +2035,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.clear();
         assert!(
             host.eval_script(
@@ -2044,7 +2044,7 @@ mod tests {
             )
             .unwrap()
         );
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let diffs = diffs(&ops);
         assert_eq!(diffs.len(), 1, "{diffs:?}");
         assert_eq!(diffs[0].as_splice(), Some((0, 240, 240)), "{diffs:?}");
@@ -2070,7 +2070,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.clear();
         assert!(
             host.eval_script(
@@ -2080,7 +2080,7 @@ mod tests {
             )
             .unwrap()
         );
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let diffs = diffs(&ops);
         assert_eq!(diffs.len(), 1, "{diffs:?}");
         assert_eq!(

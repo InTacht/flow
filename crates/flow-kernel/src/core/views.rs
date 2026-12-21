@@ -503,7 +503,7 @@ impl<M: TextEngine> Core<M> {
         if let Patch::Text { host, id, .. }
         | Patch::Attrs { host, id, .. }
         | Patch::Style { host, id, .. } = &patch
-            && self.components.released_hosts.contains(host)
+            && self.components.released_hosts.contains_key(host)
             && !self.keeps_view_node(*host, *id)
         {
             return;
@@ -672,11 +672,10 @@ impl<M: TextEngine> Core<M> {
             .iter()
             .zip(&state.children)
             .take_while(|(element, previous)| {
-                matches!(element, RegionElement::Kept(key) if previous.key.as_ref() == Some(key))
+                matches!(element, RegionElement::Kept { key, .. } if previous.key.as_ref() == Some(key))
             })
             .count();
         let mut children = state.children;
-        let before = self.components.release_generation;
         let (out, placeholder) = if stay == children.len() && stay == elements.len() {
             (children, None)
         } else {
@@ -688,7 +687,7 @@ impl<M: TextEngine> Core<M> {
                 .filter(RegionElement::applies)
                 .map(|element| match element {
                     RegionElement::Made { owner, element } => NewChild::Made(Some(owner), *element),
-                    RegionElement::Kept(key) => NewChild::Kept(key),
+                    RegionElement::Kept { key, .. } => NewChild::Kept(key),
                 })
                 .collect();
             if stay == 0 {
@@ -703,12 +702,6 @@ impl<M: TextEngine> Core<M> {
         #[cfg(test)]
         {
             self.components.cleanup_work.regions += 1;
-        }
-        // Initial population, keyed retention and reordering release
-        // nothing. In particular, do not scan the growing host-wide maps
-        // once for every region a large view initially populates.
-        if self.components.release_generation != before {
-            self.components.released_hosts.insert(host);
         }
         // The JS children's place went with what the region released.
         let gone = match inst.children_at {
@@ -846,13 +839,16 @@ impl<M: TextEngine> Core<M> {
         self.place_fill(nested, name);
     }
 
-    /// Forgets what `host`'s view knew of the nodes released since: their
-    /// handlers, responders and bindings.
+    /// Forgets what each affected host's view knew of the nodes released
+    /// since: their handlers, event handlers, responders and bindings.
     fn forget_released_hosts(&mut self) {
-        let hosts: Vec<_> = self.components.released_hosts.drain().collect();
-        for host in hosts {
+        if self.components.released_hosts.is_empty() {
+            return;
+        }
+        let hosts = std::mem::take(&mut self.components.released_hosts);
+        for (host, released) in hosts {
             if let Some(mut inst) = self.components.instances.remove(&host) {
-                self.forget_released(host, &mut inst);
+                self.forget_released(host, &mut inst, &released);
                 self.components.instances.insert(host, inst);
             }
         }
@@ -865,23 +861,35 @@ impl<M: TextEngine> Core<M> {
             || self.adopted_host(id) == Some(host)
     }
 
-    fn forget_released(&mut self, host: NodeId, inst: &mut Instance) {
+    fn forget_released(
+        &mut self,
+        host: NodeId,
+        inst: &mut Instance,
+        released: &super::components::ReleasedHost,
+    ) {
         #[cfg(test)]
         {
             self.components.cleanup_work.scans += 1;
-            self.components.cleanup_work.entries += inst.handlers.len()
-                + inst.event_handlers.len()
-                + inst.responders.len()
-                + inst.bound.len();
+            self.components.cleanup_work.entries += released.nodes.len();
         }
         // The app's slot nodes are JS's, not the view's: they keep what the
         // view gave them while they are its slots (and so do the app's
-        // elements in them that take the slots' props).
-        let live = |id: &NodeId| self.keeps_view_node(host, *id);
-        inst.handlers.retain_nodes(live);
-        inst.event_handlers.retain(|(id, _)| live(id));
-        inst.responders.retain(|(id, _)| live(id));
-        inst.bound.retain(|id, _| live(id));
+        // elements in them that take the slots' props). Re-check liveness
+        // because another region in the same batch may have re-adopted a slot
+        // target before this boundary ran.
+        for &id in &released.nodes {
+            if !self.keeps_view_node(host, id) {
+                inst.handlers.remove(id);
+                inst.event_handlers.remove(id);
+                inst.responders.remove(id);
+                inst.bound.remove(&id);
+            } else if self.components.slot_hosts.get(&id) == Some(&host)
+                && !self.components.slot_targets.contains_key(&id)
+            {
+                inst.handlers.remove(id);
+                inst.responders.remove(id);
+            }
+        }
     }
 
     /// Releases the regions of `host`'s view (the host goes).

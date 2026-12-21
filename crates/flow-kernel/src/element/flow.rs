@@ -47,8 +47,8 @@ pub(crate) enum RegionElement {
     /// the list of them is made on every update.)
     Made { owner: Owner, element: Box<ElNode> },
     /// The element of this key stays as it is: of a row of an [`each`] that
-    /// was there before.
-    Kept(SharedString),
+    /// was there before, with the row's owner.
+    Kept { owner: Owner, key: SharedString },
 }
 
 impl RegionElement {
@@ -62,11 +62,12 @@ impl RegionElement {
     /// Whether it can still be applied: the run that made it was not
     /// replaced, nor its row disposed, before the core applied it (a
     /// listener that flips a branch there and back queues both runs; what
-    /// the first made, its props too, went with it).
+    /// the first made, its props too, went with it). A row kept by a run
+    /// and gone in a later one before the core applied either is no longer
+    /// there to keep: the run that made it did not apply it either.
     pub(crate) fn applies(&self) -> bool {
         match self {
-            Self::Made { owner, .. } => owner.is_live(),
-            Self::Kept(_) => true,
+            Self::Made { owner, .. } | Self::Kept { owner, .. } => owner.is_live(),
         }
     }
 }
@@ -378,12 +379,15 @@ fn element_key(id: u64, i: usize) -> SharedString {
     format!("\u{1}{id}.{i}").into()
 }
 
-/// Keeps a row's elements, of the keys `elements`, where they are, in
-/// `out`. Out of line, as [`show_row`]: [`Rows::update`] is made for every
-/// item and key type.
+/// Keeps a row's elements, of the keys `elements` and its owner `owner`,
+/// where they are, in `out`. Out of line, as [`show_row`]: [`Rows::update`]
+/// is made for every item and key type.
 #[cfg_attr(target_arch = "wasm32", inline(never))]
-fn keep_row(out: &mut Vec<RegionElement>, elements: &[SharedString]) {
-    out.extend(elements.iter().cloned().map(RegionElement::Kept));
+fn keep_row(out: &mut Vec<RegionElement>, owner: Owner, elements: &[SharedString]) {
+    out.extend(elements.iter().map(|key| RegionElement::Kept {
+        owner,
+        key: key.clone(),
+    }));
 }
 
 /// Adds the elements a new row `id`, of `owner`, made to `out`; their keys.
@@ -461,7 +465,7 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + Clone + 'static> Rows<T, K> 
                 let Some(row) = old.next() else { break };
                 // (Its index is its place already.)
                 follow(row.item, item);
-                keep_row(&mut out, &row.elements);
+                keep_row(&mut out, row.owner, &row.elements);
                 rows.push(row);
             }
         }
@@ -480,7 +484,7 @@ impl<T: Clone + PartialEq + 'static, K: Hash + Eq + Clone + 'static> Rows<T, K> 
                     Some(row) => {
                         follow(row.item, item);
                         follow(row.index, index);
-                        keep_row(&mut out, &row.elements);
+                        keep_row(&mut out, row.owner, &row.elements);
                         rows.push(row);
                     }
                     None => {

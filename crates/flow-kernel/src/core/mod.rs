@@ -11,6 +11,7 @@ mod measure;
 mod overlay;
 mod pace;
 mod parent_viewport;
+mod prop_runs;
 mod relations;
 mod renders;
 mod resize_anchor;
@@ -42,6 +43,8 @@ use taffy::{AvailableSpace, NodeId as LayoutId, Overflow, Position};
 #[doc(hidden)]
 pub use self::components::set_part_requester;
 pub use self::measure::{ListScrollPosition, Measurement};
+#[doc(hidden)]
+pub use self::prop_runs::{PropRuns, TakenOps};
 use self::{
     layout_tree::LayoutTree,
     list::{ExtraKind, Follow, ListState, PendingScroll, PinTarget},

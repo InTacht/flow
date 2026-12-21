@@ -39,6 +39,9 @@ type ExitHandler = Rc<dyn Fn(i32)>;
 #[derive(Default)]
 pub(crate) struct Shared {
     pub(crate) ops: RefCell<Vec<Op>>,
+    /// Where in `ops` each run of one component's props begins and ends:
+    /// the ops one element update wrote together, as only the writer knows.
+    pub(crate) prop_runs: RefCell<flow_kernel::PropRuns>,
     /// Native nodes collected since the last [`Host::take_ops`] (their
     /// finalizers queue here: the op queue may be borrowed meanwhile).
     pub(crate) releases: RefCell<Vec<NodeId>>,
@@ -133,6 +136,8 @@ pub struct Host {
     scheduler: Rc<Scheduler>,
     /// Set by the heap's allocator when it refuses an allocation.
     exhausted: Arc<AtomicBool>,
+    /// Bytes the JS heap holds, kept by its allocator.
+    heap_bytes: Arc<std::sync::atomic::AtomicUsize>,
     shared: Rc<Shared>,
     on_error: Option<ErrorHandler>,
     on_rejection: Option<ErrorHandler>,
@@ -176,7 +181,7 @@ impl Host {
         let limits = options.limits;
         // The allocator enforces the heap limit (`set_memory_limit` does
         // nothing with one) and tells when it was reached.
-        let (allocator, exhausted) = sandbox::HeapAllocator::new(limits.memory_bytes);
+        let (allocator, exhausted, heap_bytes) = sandbox::HeapAllocator::new(limits.memory_bytes);
         let scheduler = Scheduler::new();
         let rt = AsyncRuntime::new_with_alloc(allocator)?;
         scheduler.ready(rt.set_loader(crate::modules::Resolver, crate::modules::Loader));
@@ -221,6 +226,7 @@ impl Host {
             rt: RefCell::new(Some(rt)),
             scheduler,
             exhausted,
+            heap_bytes,
             shared,
             on_error: None,
             on_rejection: None,
@@ -709,9 +715,19 @@ impl Host {
         });
     }
 
-    /// Moves the ops committed by JS since the last call into `out`.
-    pub fn take_ops(&self, out: &mut Vec<Op>) {
-        self.poll_applets();
+    /// Takes the ops committed by JS since the last call, with the runs of
+    /// props that one element update wrote.
+    pub fn take_ops(&self) -> flow_kernel::TakenOps {
+        if self.entry_depth.get() == 0 {
+            self.poll_applets();
+        }
+        let mut taken = flow_kernel::TakenOps::default();
+        self.shared.prop_runs.borrow_mut().take(0, &mut taken.runs);
+        self.move_ops(&mut taken.ops);
+        taken
+    }
+
+    fn move_ops(&self, out: &mut Vec<Op>) {
         let mut ops = self.shared.ops.borrow_mut();
         if out.is_empty() {
             std::mem::swap(out, &mut ops);
@@ -1037,7 +1053,7 @@ impl Host {
     #[cfg(test)]
     pub(crate) fn run_posted_without_core(&self) {
         let mut ops = Vec::new();
-        self.take_ops(&mut ops);
+        ops.extend(self.take_ops().ops);
         self.apply_posts(&mut ops);
         self.run_posted();
     }
@@ -1248,6 +1264,12 @@ impl Host {
             let m = self.scheduler.ready(rt.memory_usage());
             (m.malloc_size.max(0) as u64, m.obj_count.max(0) as u64)
         })
+    }
+
+    /// Bytes the JS heap holds now, without walking it (cheap enough for
+    /// every frame).
+    pub fn heap_bytes(&self) -> u64 {
+        self.heap_bytes.load(Ordering::Relaxed) as u64
     }
 
     /// Runs the cycle collector. Call when idle so released nodes are
@@ -2046,7 +2068,7 @@ insert(root, cond(() => shown(), () => component(Ticker, {{}})));"#
 
     fn ops(host: &Host) -> Vec<Op> {
         let mut out = Vec::new();
-        host.take_ops(&mut out);
+        out.extend(host.take_ops().ops);
         out
     }
 
@@ -3465,5 +3487,85 @@ const report = (v) => text(String(v));
         assert_eq!(errors.borrow().len(), 1, "{:?}", errors.borrow());
         assert!(errors.borrow()[0].contains("limited to 16 MB"));
         assert_eq!(rejections(&logs::take()), Vec::<&String>::new());
+    }
+
+    #[derive(Default)]
+    struct Duo;
+
+    #[derive(Clone, PartialEq, flow_kernel::prelude::Props)]
+    struct DuoProps {
+        #[prop(default)]
+        a: flow_kernel::element::Prop<u32>,
+        #[prop(default)]
+        b: flow_kernel::element::Prop<u32>,
+    }
+
+    impl flow_kernel::prelude::Component for Duo {
+        type Props = DuoProps;
+        type Event = flow_kernel::prelude::NoEvent;
+
+        fn view(
+            props: DuoProps,
+            _: flow_kernel::prelude::Scope<flow_kernel::prelude::NoEvent>,
+        ) -> impl flow_kernel::prelude::IntoElement {
+            flow_kernel::prelude::text(move || format!("{} {}", props.a.get(), props.b.get()))
+        }
+    }
+
+    #[test]
+    fn a_take_in_the_middle_of_a_props_run_leaves_the_ops_after_it_as_the_run() {
+        let mut registry = flow_kernel::element::Registry::ui_set("test/duo");
+        registry.register::<Duo>();
+        let host = Rc::new(
+            Host::with_options(HostOptions {
+                ui_sets: vec![registry],
+                ..HostOptions::default()
+            })
+            .unwrap(),
+        );
+        let mut declared = flow_kernel::access::Capabilities::default();
+        declared.process.exit = true;
+        host.set_system_access(
+            flow_kernel::access::Access {
+                declared,
+                granted: None,
+            },
+            None,
+        );
+        let taken = Rc::new(RefCell::new((Vec::new(), Vec::new())));
+        let (watching, into) = (Rc::downgrade(&host), taken.clone());
+        host.set_exit_handler(Rc::new(move |_| {
+            let taken = watching.upgrade().unwrap().take_ops();
+            let (ops, runs) = &mut *into.borrow_mut();
+            ops.extend(taken.ops);
+            runs.extend(taken.runs);
+        }));
+        host.eval_source(
+            r#"
+            import { mount } from "@intacht/flow";
+            import { exit } from "process";
+            import { Duo } from "test/duo";
+            mount(() => Duo({ get a() { exit(0); return 1; }, get b() { return 2; } }));
+        "#,
+        )
+        .unwrap();
+        assert!(
+            !taken.borrow().0.is_empty(),
+            "the handler took the ops queued so far"
+        );
+        let flow_kernel::TakenOps { ops, runs } = host.take_ops();
+        assert_eq!(
+            runs.iter().map(|r| (r.start, r.end)).collect::<Vec<_>>(),
+            [(0, 2)],
+            "the two props queued after the take: {ops:?}"
+        );
+        assert!(ops[..2].iter().all(|op| matches!(
+            op,
+            Op::SetProp {
+                prop: flow_kernel::Prop::RustProp(..),
+                ..
+            }
+        )));
+        assert!(host.heap_bytes() > 0);
     }
 }

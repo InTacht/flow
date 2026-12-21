@@ -593,3 +593,251 @@ fn shrinking_and_reexpanding_native_cells_releases_static_child_bindings() {
         assert!(c.components.released_hosts.is_empty());
     }
 }
+
+#[test]
+fn single_node_removal_cleans_only_released_records_independent_of_live_count() {
+    let mut entries_per_size = Vec::new();
+    for count in [50_u32, 800_u32] {
+        let (mut c, _host, _) = mount(count);
+        let before_resources = resources(&c);
+        let before_work = c.components.cleanup_work;
+
+        change(&mut c, |controls| {
+            controls.rows.update(|rows| {
+                rows.pop();
+            });
+        });
+        c.commit();
+
+        let after_work = c.components.cleanup_work;
+        let scans = after_work.scans - before_work.scans;
+        let entries = after_work.entries - before_work.entries;
+        assert_eq!(scans, 1, "removing one row cleans the host once");
+        entries_per_size.push(entries);
+
+        let after_resources = resources(&c);
+        assert!(
+            after_resources
+                .iter()
+                .zip(before_resources)
+                .all(|(after, before)| *after < before),
+            "every per-host collection shrinks on single-row removal: before={before_resources:?} after={after_resources:?}"
+        );
+        assert_eq!(DROPPED.with(Cell::get), 1);
+
+        // Surviving rows keep working (bindings, handlers, event listeners).
+        let surviving = field(&c, 0);
+        c.input_changed(surviving, "still-live", 1);
+        assert!(c.component_event(
+            surviving,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "still-live".into(),
+                count: 1
+            }
+        ));
+        let batch = c.commit().unwrap();
+        assert!(
+            super::views::texts(&batch).contains(&"draft 0: still-live".to_owned()),
+            "surviving row bindings remain intact"
+        );
+    }
+    assert_eq!(
+        entries_per_size[0], entries_per_size[1],
+        "cleanup work for removing one row must be O(released), independent of live row count: {entries_per_size:?}"
+    );
+}
+
+#[test]
+fn rows_made_and_kept_then_gone_before_a_commit_are_not_looked_for() {
+    for start in [vec![0_u32], vec![]] {
+        let (mut c, _host, _) = mount(start.len() as u32);
+        assert_eq!(c.components.kept_rows_gone.get(), 0);
+        change(&mut c, |controls| {
+            // Row 1 is made; the next run keeps it and makes row 2; the last drops both.
+            let mut items = start.clone();
+            items.push(1);
+            controls.rows.set(items.clone());
+            items.push(2);
+            controls.rows.set(items);
+            controls.rows.set(start.clone());
+        });
+        c.commit();
+        assert_eq!(c.components.kept_rows_gone.get(), 0, "{start:?}");
+        assert_eq!(DROPPED.with(Cell::get), 2, "{start:?}");
+
+        // A row re-added afterward mounts cleanly.
+        let mut next = start.clone();
+        next.push(1);
+        change(&mut c, |controls| controls.rows.set(next));
+        c.commit();
+        assert_eq!(c.components.kept_rows_gone.get(), 0, "{start:?}");
+        let _ = field(&c, 1);
+    }
+}
+
+#[test]
+fn nested_component_event_listeners_preserve_order_and_drop_on_remake() {
+    thread_local! {
+        static ORDER: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static ATTACH: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+        static SHOW_SECOND: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct ProbeProps {
+        tag: crate::element::Prop<u32>,
+    }
+
+    #[component]
+    fn EventProbe(props: ProbeProps, cx: Scope<PulseEvent>) -> impl IntoElement {
+        let tag = props.tag.get_untracked();
+        view()
+            .test_id(&format!("probe-{tag}"))
+            .on_press(move || cx.emit(PulseEvent::Fired))
+    }
+
+    #[component]
+    fn EventOrderHost() -> impl IntoElement {
+        let attach = signal(true);
+        let show_second = signal(true);
+        ATTACH.with(|s| s.set(Some(attach)));
+        SHOW_SECOND.with(|s| s.set(Some(show_second)));
+        view()
+            .child(dynamic(move || {
+                let mut probe = event_probe().tag(1).0.key("p1");
+                if attach.get() {
+                    probe = probe
+                        .on_event(|_: &PulseEvent| ORDER.with(|o| o.borrow_mut().push(10)))
+                        .on_event(|_: &PulseEvent| ORDER.with(|o| o.borrow_mut().push(20)));
+                }
+                probe
+            }))
+            .child(when(show_second, || {
+                event_probe()
+                    .tag(2)
+                    .0
+                    .on_event(|_: &PulseEvent| ORDER.with(|o| o.borrow_mut().push(30)))
+            }))
+    }
+
+    ORDER.with(|o| o.borrow_mut().clear());
+    let mut c = core();
+    c.mount_root(&Root::of::<EventOrderHost>());
+    c.commit().unwrap();
+
+    let p1 = named(&c, "probe-1");
+    let p2 = named(&c, "probe-2");
+    assert!(c.component_event(p1, EventKind::Press, &EventPayload::None));
+    c.commit();
+    assert_eq!(ORDER.with(|o| o.borrow().clone()), vec![10, 20]);
+
+    let show_second = SHOW_SECOND.with(Cell::get).unwrap();
+    {
+        let _entered = c.components.runtime.enter();
+        show_second.set(false);
+    }
+    c.commit();
+    assert!(c.key(p2).is_err());
+
+    ORDER.with(|o| o.borrow_mut().clear());
+    assert!(c.component_event(p1, EventKind::Press, &EventPayload::None));
+    c.commit();
+    assert_eq!(ORDER.with(|o| o.borrow().clone()), vec![10, 20]);
+
+    let attach = ATTACH.with(Cell::get).unwrap();
+    {
+        let _entered = c.components.runtime.enter();
+        attach.set(false);
+    }
+    c.commit();
+    assert!(c.key(p1).is_err());
+    let p1 = named(&c, "probe-1");
+    ORDER.with(|o| o.borrow_mut().clear());
+    assert!(c.component_event(p1, EventKind::Press, &EventPayload::None));
+    c.commit();
+    assert!(ORDER.with(|o| o.borrow().is_empty()));
+
+    {
+        let _entered = c.components.runtime.enter();
+        attach.set(true);
+    }
+    c.commit();
+    let p1 = named(&c, "probe-1");
+    assert!(c.component_event(p1, EventKind::Press, &EventPayload::None));
+    c.commit();
+    assert_eq!(ORDER.with(|o| o.borrow().clone()), vec![10, 20]);
+}
+
+#[test]
+fn slot_responders_follow_retarget_and_clear_on_unplace() {
+    thread_local! {
+        static RESP_PLACED: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+        static RESP_MULTI: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct ResponderSlotProps {
+        body: crate::element::Prop<Option<Slot>>,
+    }
+
+    #[component]
+    fn ResponderSlot(props: ResponderSlotProps) -> impl IntoElement {
+        let placed = signal(true);
+        RESP_PLACED.with(|s| s.set(Some(placed)));
+        view().child(when(placed, move || {
+            props
+                .body
+                .place(|slot| slot.on_responder_grant(|_: &ResponderEvent| {}))
+        }))
+    }
+
+    #[component]
+    fn ResponderSlotRoot() -> impl IntoElement {
+        let multi = signal(false);
+        RESP_MULTI.with(|s| s.set(Some(multi)));
+        view().child(responder_slot().0.fill(
+            "body",
+            dynamic(move || {
+                if multi.get() {
+                    vec![
+                        view().test_id("slot-a").into_element(),
+                        view().test_id("slot-b").into_element(),
+                    ]
+                } else {
+                    vec![view().test_id("slot-only").into_element()]
+                }
+            }),
+        ))
+    }
+
+    let mut c = core();
+    c.mount_root(&Root::of::<ResponderSlotRoot>());
+    c.commit().unwrap();
+
+    let only = named(&c, "slot-only");
+    let host = c.adopted_host(only).expect("single slot child is adopted");
+    assert!(c.responder_el(host, only).is_some());
+    assert_eq!(c.components.instances[&host].responders.len(), 1);
+
+    let multi = RESP_MULTI.with(Cell::get).unwrap();
+    {
+        let _entered = c.components.runtime.enter();
+        multi.set(true);
+    }
+    c.commit();
+    let slot_a = named(&c, "slot-a");
+    let holder = c.nodes[c.nodes[c.key(slot_a).unwrap() as usize].parent as usize].id;
+    assert!(c.responder_el(host, only).is_none());
+    assert!(c.responder_el(host, holder).is_some());
+    assert_eq!(c.components.instances[&host].responders.len(), 1);
+
+    let placed = RESP_PLACED.with(Cell::get).unwrap();
+    {
+        let _entered = c.components.runtime.enter();
+        placed.set(false);
+    }
+    c.commit();
+    assert!(c.responder_el(host, holder).is_none());
+    assert_eq!(c.components.instances[&host].responders.len(), 0);
+}

@@ -115,6 +115,8 @@ pub use serde_json::Value as JsonValue;
 #[doc(hidden)]
 pub use text::ApproxPrepared;
 
+#[doc(hidden)]
+pub use crate::core::{PropRuns, TakenOps};
 pub use crate::{
     color::{Hsla, Rgba},
     core::{
