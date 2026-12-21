@@ -300,10 +300,22 @@ rustls-platform-verifier = "0.7"
 # The roots the global `WebSocket` verifies with (those tokio-tungstenite bundles).
 webpki-roots = "0.26"
 
-rolldown = "=1.2.13"
+rolldown = { version = "=1.2.13", features = ["experimental"] }
 rolldown_common = "=1.2.13"
+# These `rolldown_*` leaf crates lack an `oxc` dependency to anchor them
+# via `oxc = "=0.153.0"`, so unlocked builds can float them past `1.2.13`.
+rolldown_devtools = "=1.2.13"
+rolldown_devtools_action = "=1.2.13"
+rolldown_error = "=1.2.13"
+rolldown_fs = "=1.2.13"
+rolldown_sourcemap = "=1.2.13"
+rolldown_std_utils = "=1.2.13"
+rolldown_tracing = "=1.2.13"
 string_wizard = { version = "=1.2.13", features = ["sourcemap"] }
 oxc = { version = "=0.153.0", features = ["transformer", "codegen", "semantic", "ast_visit"] }
+# `rolldown_resolver 1.2.13` constructs `oxc_resolver::ResolveOptions` via struct
+# literal and lacks fields added in 11.25+, breaking unlocked builds.
+oxc_resolver = { version = "=11.24.3", default-features = false }
 
 # Apple bindings: default features off. The defaults pull in every header
 # and link frameworks we never use (CloudKit, CoreData, Metal, ...), which

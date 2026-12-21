@@ -325,13 +325,31 @@ fn compile_with(
 
 /// Bundles `entry` for development with hot module replacement: the whole
 /// app (source and bytecode) plus the modules, to compute later updates.
+#[cfg(test)]
 pub(crate) fn compile_hot(entry: &Path) -> Result<(Built, flow_bundler::HotBundle), BuildError> {
     let start = Instant::now();
     let hot = flow_bundler::bundle_hot(entry, &crate::ui_sets())?;
     let (code, source_map) = hot.script();
     let bytecode =
         flow_js::compile_bytecode_with(&code, flow_js::Strip::Source, &crate::ui_sets())?;
-    let built = Built {
+    Ok((
+        hot_built(&hot, code, source_map, bytecode, start.elapsed()),
+        hot,
+    ))
+}
+
+/// Assembles [`Built`] metadata around a [`flow_bundler::HotBundle`] and its
+/// already-joined script and bytecode (allowing callers to skip `HotBundle::script()`
+/// and bytecode compilation when an incremental rebuild produced
+/// [`flow_bundler::HotPatch::Unchanged`]).
+pub(crate) fn hot_built(
+    hot: &flow_bundler::HotBundle,
+    code: String,
+    source_map: Option<String>,
+    bytecode: Vec<u8>,
+    elapsed: Duration,
+) -> Built {
+    Built {
         code,
         bytecode,
         source_map,
@@ -344,10 +362,9 @@ pub(crate) fn compile_hot(entry: &Path) -> Result<(Built, flow_bundler::HotBundl
         ui_sets: imported_sets(hot.natives()),
         native_use: None,
         entry_native_use: None,
-        elapsed: start.elapsed(),
+        elapsed,
         rust_root: false,
-    };
-    Ok((built, hot))
+    }
 }
 
 /// Bundles `entry` into `out/bundle.js`, `out/bundle.js.map` and

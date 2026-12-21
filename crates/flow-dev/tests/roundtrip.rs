@@ -1085,3 +1085,47 @@ fn a_server_that_drops_each_session_at_once_is_retried_with_backoff() {
     // 100 ms apart that would be ~30; backing off it is a handful.
     assert!((1..=8).contains(&sessions), "{sessions} sessions in 3 s");
 }
+
+#[test]
+fn auto_reload_is_sent_in_hello_and_off_in_test_sessions() {
+    use flow_dev::protocol::{ClientMessage, ServerMessage};
+
+    let read_hello = |server: &DevServer| -> bool {
+        let url = format!("ws://{}{WS_PATH}", server.local_addr());
+        let (mut socket, _) = tungstenite::connect(url).unwrap();
+        let hello = serde_json::to_string(&ClientMessage::Hello {
+            protocol: flow_dev::protocol::PROTOCOL_VERSION,
+            bytecode_version: "bc-1".into(),
+            device: "mac".into(),
+            platform: Some(HostPlatform::MacOs),
+            ui_sets: Some(vec![]),
+            tests: false,
+            running: None,
+        })
+        .unwrap();
+        socket
+            .send(tungstenite::Message::Text(hello.into()))
+            .unwrap();
+        let reply = socket.read().unwrap();
+        let text = reply.into_text().unwrap();
+        match serde_json::from_str::<ServerMessage>(&text).unwrap() {
+            ServerMessage::Hello { auto_reload, .. } => auto_reload,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    let server = DevServer::start("127.0.0.1:0".parse().unwrap(), "bc-1", None, |_| {}).unwrap();
+    assert!(!read_hello(&server));
+    server.set_auto_reload(true);
+    assert!(read_hello(&server));
+    // Live inspect keeps `auto_reload` active when enabled.
+    server.inspect_session();
+    assert!(read_hello(&server));
+
+    // A pure test session forces `auto_reload` off.
+    let test_server =
+        DevServer::start("127.0.0.1:0".parse().unwrap(), "bc-1", None, |_| {}).unwrap();
+    test_server.set_auto_reload(true);
+    test_server.test_session();
+    assert!(!read_hello(&test_server));
+}
