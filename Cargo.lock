@@ -1763,7 +1763,7 @@ name = "flow-command"
 version = "0.2.1"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "brotli",
  "clap",
  "crossbeam-channel",
@@ -1812,7 +1812,7 @@ name = "flow-dev"
 version = "0.2.1"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dunce",
  "flow-dev",
  "flow-kernel",
@@ -2050,7 +2050,7 @@ dependencies = [
 name = "flow-package"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "ed25519-dalek 2.2.0",
  "flow-kernel",
  "getrandom 0.3.4",
@@ -2189,7 +2189,7 @@ dependencies = [
 name = "flow-platform-tui"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "crossbeam-channel",
  "flow-base",
  "flow-bundler",
@@ -2261,7 +2261,7 @@ dependencies = [
 name = "flow-testing"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "crossbeam-channel",
  "dunce",
  "flow-base",
@@ -2285,7 +2285,7 @@ dependencies = [
 name = "flow-tui-host"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "clap",
  "crossterm",
  "flow-base",
@@ -2305,7 +2305,7 @@ dependencies = [
 name = "flow-updater"
 version = "0.2.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "ed25519-dalek 2.2.0",
  "flate2",
  "semver",
