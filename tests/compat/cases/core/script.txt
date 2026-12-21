@@ -530,3 +530,15 @@ covers [flow] WebView
 tap id:case-shaders-available
 expect Shaders available: true
 covers [flow] shadersAvailable
+# core-templates
+tap id:case-core-templates
+expect Packed once
+frame id:packed 0 64 390 36
+frame id:dot 8 8 20 20
+frame id:show 0 100 40 40
+absent Made on demand
+tap id:show
+expect Made on demand
+frame id:later 0 140 50 30
+covers [flow:rt] template
+covers [flow:rt] clone
