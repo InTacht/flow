@@ -311,6 +311,11 @@ fn dispatch_steps(
             Ok(png_json(&sheet))
         }
         "logs" => Ok(journal_json(journal)),
+        "color" => {
+            let (x, y) = parse_point(args)?;
+            let frame = frame_of(png_of(step(TestStep::Screenshot)?)?)?;
+            pick_color_json(&frame, x, y)
+        }
         other => Err(format!("unknown inspect op `{other}`")),
     }
 }
@@ -363,7 +368,60 @@ pub(crate) fn headless_value(
         }
         "logs" => Ok(logs_json(session)),
         "perf" => Ok(perf_json(&session.perf())),
+        "color" => {
+            let (x, y) = parse_point(args)?;
+            let frame = session.frame();
+            pick_color_json(&frame, x, y)
+        }
         other => Err(format!("unknown inspect op `{other}`")),
+    }
+}
+
+pub(crate) fn pick_color_json(frame: &Frame, x: u32, y: u32) -> Result<Value, String> {
+    if x >= frame.width || y >= frame.height {
+        return Err(format!(
+            "point ({x}, {y}) is outside {}x{}",
+            frame.width, frame.height
+        ));
+    }
+    let offset = ((y as usize) * (frame.width as usize) + (x as usize)) * 4;
+    if offset + 4 > frame.rgba.len() {
+        return Err(format!(
+            "point ({x}, {y}) is outside frame buffer ({} bytes)",
+            frame.rgba.len()
+        ));
+    }
+    let r = frame.rgba[offset];
+    let g = frame.rgba[offset + 1];
+    let b = frame.rgba[offset + 2];
+    let a = frame.rgba[offset + 3];
+    Ok(json!({
+        "x": x,
+        "y": y,
+        "width": frame.width,
+        "height": frame.height,
+        "r": r,
+        "g": g,
+        "b": b,
+        "a": a,
+        "hex": format!("#{r:02x}{g:02x}{b:02x}"),
+        "hexa": format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
+        "rgba": format!("rgba({r}, {g}, {b}, {:.3})", f32::from(a) / 255.0),
+    }))
+}
+
+fn parse_point(args: &Value) -> Result<(u32, u32), String> {
+    let x = args
+        .get("x")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok());
+    let y = args
+        .get("y")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok());
+    match (x, y) {
+        (Some(x), Some(y)) => Ok((x, y)),
+        _ => Err("color needs --x and --y".into()),
     }
 }
 
@@ -672,5 +730,28 @@ mod tests {
         assert!(parse_schemes("blue").is_err());
         assert_eq!(parse_viewport("390x844").unwrap(), (390, 844));
         assert!(parse_viewport("390").is_err());
+    }
+
+    #[test]
+    fn pick_color_samples_rgba_and_checks_bounds() {
+        let frame = Frame {
+            width: 2,
+            height: 2,
+            rgba: vec![
+                10, 20, 30, 255, // (0,0)
+                40, 50, 60, 128, // (1,0)
+                70, 80, 90, 255, // (0,1)
+                17, 34, 51, 255, // (1,1)
+            ],
+        };
+        let picked = pick_color_json(&frame, 1, 1).unwrap();
+        assert_eq!(picked["r"], 17);
+        assert_eq!(picked["g"], 34);
+        assert_eq!(picked["b"], 51);
+        assert_eq!(picked["a"], 255);
+        assert_eq!(picked["hex"], "#112233");
+        assert_eq!(picked["hexa"], "#112233ff");
+        assert!(pick_color_json(&frame, 2, 0).is_err());
+        assert!(pick_color_json(&frame, 0, 2).is_err());
     }
 }

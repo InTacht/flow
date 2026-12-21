@@ -1,6 +1,6 @@
 //! `flow mcp`: a JSON-RPC 2.0 stdio server for agents.
 //!
-//! Tools: `screenshot` (inline base64 PNG), `inspect`, `check`, and `dev_preflight`.
+//! Tools: `screenshot` (inline base64 PNG), `inspect`, `check`, `dev_preflight`, and `pick_color`.
 
 use std::{
     io::{BufRead, Write},
@@ -103,6 +103,18 @@ fn tools() -> Value {
                     "entry": { "type": "string" },
                     "target": { "type": "string", "description": "all, linux, macos, windows, ios, android, web, or tui" }
                 }
+            })),
+            tool("pick_color", "Sample the rendered RGBA and hex color at pixel (x, y).", json!({
+                "type": "object",
+                "properties": {
+                    "entry": { "type": "string" },
+                    "attach": { "type": "string" },
+                    "x": { "type": "integer", "minimum": 0 },
+                    "y": { "type": "integer", "minimum": 0 },
+                    "scheme": { "type": "string" },
+                    "viewport": { "type": "string" }
+                },
+                "required": ["x", "y"]
             }))
         ]
     })
@@ -135,6 +147,11 @@ fn call_tool(params: &Value) -> Result<Value, (i32, String)> {
             })
         }),
         "dev_preflight" => dev_preflight_tool(&args).map(|value| {
+            json!({
+                "content": [{ "type": "text", "text": value.to_string() }]
+            })
+        }),
+        "pick_color" => pick_color_tool(&args).map(|value| {
             json!({
                 "content": [{ "type": "text", "text": value.to_string() }]
             })
@@ -260,6 +277,49 @@ fn dev_preflight_tool(args: &Value) -> Result<Value, (i32, String)> {
     serde_json::to_value(&report).map_err(|e| (-32000, e.to_string()))
 }
 
+fn pick_color_tool(args: &Value) -> Result<Value, (i32, String)> {
+    let x = args
+        .get("x")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or((-32602, "x is required".into()))?;
+    let y = args
+        .get("y")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or((-32602, "y is required".into()))?;
+    let scheme = args.get("scheme").and_then(Value::as_str);
+    let viewport = args
+        .get("viewport")
+        .and_then(Value::as_str)
+        .map(visual::parse_viewport)
+        .transpose()
+        .map_err(|e| (-32602, e))?;
+    if let Some(spec) = args.get("attach").and_then(Value::as_str) {
+        let entry = args.get("entry").and_then(Value::as_str).map(PathBuf::from);
+        let addr =
+            visual::resolve_attach(spec, entry.as_deref()).map_err(|e| (-32000, e.to_string()))?;
+        if scheme.is_some() || viewport.is_some() {
+            flow_dev::call(
+                addr,
+                "prefer",
+                json!({ "scheme": scheme, "viewport": viewport_text(viewport) }),
+            )
+            .map_err(|e| (-32000, e))?;
+        }
+        return flow_dev::call(addr, "color", json!({ "x": x, "y": y })).map_err(|e| (-32000, e));
+    }
+    let entry = entry_of(args)?;
+    let mut session = visual::open_headless(&entry).map_err(|e| (-32000, e.to_string()))?;
+    if scheme.is_some() || viewport.is_some() {
+        session
+            .prefer(scheme, viewport, None)
+            .map_err(|e| (-32000, e))?;
+    }
+    visual::headless_value(&mut session, "color", &json!({ "x": x, "y": y }))
+        .map_err(|e| (-32000, e))
+}
+
 fn entry_of(args: &Value) -> Result<PathBuf, (i32, String)> {
     args.get("entry")
         .and_then(Value::as_str)
@@ -308,6 +368,14 @@ mod tests {
         assert!(names.contains(&"inspect"));
         assert!(names.contains(&"check"));
         assert!(names.contains(&"dev_preflight"));
+        assert!(names.contains(&"pick_color"));
+
+        let missing_color = handle_line(
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"pick_color","arguments":{"x":1,"y":2}}}"#,
+        )
+        .unwrap();
+        let missing_color: Value = serde_json::from_str(&missing_color).unwrap();
+        assert!(missing_color.get("error").is_some(), "{missing_color}");
 
         let preflight = handle_line(
             r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"dev_preflight","arguments":{"target":"web"}}}"#,
