@@ -2161,12 +2161,17 @@
 		const finalizers = new FinalizationRegistry((id) => {
 			if (live()) invoke(807, [id]);
 		});
-		return function resource(source, fetcher, options) {
+		function resource(source, fetcher, options) {
 			const sourced = typeof fetcher === "function";
 			if (!sourced) {
 				options = fetcher;
 				fetcher = source;
 			}
+			return make(sourced, source, fetcher, options, false);
+		}
+		resource.tracked = (fetcher, options) => make(false, void 0, fetcher, options, true);
+		return resource;
+		function make(sourced, source, fetcher, options, tracked) {
 			if (typeof fetcher !== "function") throw new TypeError("resource: the fetcher is not a function");
 			const initial = options != null && "initialValue" in Object(options);
 			const id = invoke(800, [initial]);
@@ -2175,15 +2180,25 @@
 			const read = () => value();
 			finalizers.register(read, id);
 			let refetching = false;
+			let controller;
+			let release = initial ? void 0 : reactive.holdLoading?.();
+			const letGo = () => {
+				const r = release;
+				release = void 0;
+				r?.();
+			};
+			if (release) reactive.cleanup(letGo);
 			const settle = (run, ok, result) => {
 				if (!live()) return;
 				const next = invoke(ok ? 804 : 805, [id, run]);
 				if (next === void 0) return;
+				controller = void 0;
 				reactive.batch(() => {
 					if (ok) value.set(result);
 					error.set(ok ? void 0 : result);
 					state.set(next);
 				});
+				letGo();
 				wake();
 			};
 			Object.assign(read, {
@@ -2201,42 +2216,52 @@
 						error.set(void 0);
 						state.set(status);
 					});
+					letGo();
 					return next;
 				}
 			});
 			reactive.renderEffect(() => {
 				trigger();
 				const key = sourced ? typeof source === "function" ? source() : source : void 0;
-				let controller;
 				reactive.cleanup(() => {
 					invoke(803, [id]);
 					controller?.abort();
 				});
-				reactive.untracked(() => {
+				const begin = reactive.untracked(() => {
 					const refreshing = refetching;
 					refetching = false;
 					if (sourced && (key === void 0 || key === null || key === false)) {
 						state.set(invoke(802, [id]));
+						letGo();
 						return;
 					}
 					const [run, status] = invoke(801, [id]);
 					controller = new AbortController();
 					state.set(status);
-					try {
-						const info = {
+					return {
+						run,
+						info: {
 							signal: controller.signal,
 							refetching: refreshing
-						};
-						const result = sourced ? fetcher(key, info) : fetcher(info);
-						if (typeof (result != null && (typeof result === "object" || typeof result === "function") ? result.then : null) === "function") Promise.resolve(result).then((value) => settle(run, true, value), (error) => settle(run, false, error));
-						else settle(run, true, result);
-					} catch (error) {
-						settle(run, false, error);
-					}
+						}
+					};
+				});
+				if (!begin) return;
+				const { run, info } = begin;
+				let result;
+				try {
+					result = tracked ? fetcher(info) : reactive.untracked(() => sourced ? fetcher(key, info) : fetcher(info));
+				} catch (error) {
+					reactive.untracked(() => settle(run, false, error));
+					return;
+				}
+				reactive.untracked(() => {
+					if (typeof (result != null && (typeof result === "object" || typeof result === "function") ? result.then : null) === "function") Promise.resolve(result).then((value) => settle(run, true, value), (error) => settle(run, false, error));
+					else settle(run, true, result);
 				});
 			});
 			return read;
-		};
+		}
 	}
 
 //#endregion
@@ -3108,9 +3133,9 @@
 			};
 			return read;
 		};
+		const memoize = (value) => typeof value === "function" ? computed(() => memoize(value())) : Array.isArray(value) ? value.map(memoize) : value;
 		const ErrorBoundary = (props) => {
 			const failed = signal(void 0);
-			const memoize = (value) => typeof value === "function" ? computed(() => memoize(value())) : Array.isArray(value) ? value.map(memoize) : value;
 			return computed(() => {
 				const state = failed();
 				if (state) return untracked(() => typeof props.fallback === "function" ? props.fallback(state[0], () => failed.set(void 0)) : props.fallback);
@@ -3119,6 +3144,67 @@
 					return untracked(() => memoize(props.children));
 				});
 			});
+		};
+		const linkedSignal = (fn, options) => {
+			if (typeof fn !== "function") throw new TypeError("linkedSignal: fn is not a function");
+			let runs = 0;
+			const source = computed(() => ({
+				value: fn(),
+				run: ++runs
+			}));
+			const local = signal(void 0, { equals: false });
+			const value = computed(() => {
+				const s = source(), l = local();
+				return l !== void 0 && l.run === s.run ? l.value : s.value;
+			}, options);
+			const read = () => value();
+			const set = (next) => {
+				local.set({
+					value: next,
+					run: untracked(source).run
+				});
+			};
+			Object.defineProperties(read, {
+				set: { value: set },
+				update: { value: (f) => set(f(untracked(value))) }
+			});
+			return read;
+		};
+		const loadingKey = {};
+		const Loading = (props) => {
+			const count = signal(0);
+			const view = computed(() => {
+				call(113, loadingKey, count);
+				return untracked(() => memoize(props.children));
+			});
+			untracked(view);
+			let shown = false, fallback, made = false;
+			return computed(() => {
+				if (!shown) {
+					if (count() > 0) return untracked(() => {
+						if (!made) {
+							made = true;
+							const f = props.fallback;
+							fallback = typeof f === "function" ? f() : f;
+						}
+						return fallback;
+					});
+					shown = true;
+				}
+				return view;
+			});
+		};
+		const holdLoading = () => {
+			const count = call(112, loadingKey, void 0);
+			if (!count) return void 0;
+			untracked(() => count.set(count() + 1));
+			let held = true;
+			return () => {
+				if (held && live()) {
+					held = false;
+					untracked(() => count.set(Math.max(0, count() - 1)));
+				}
+			};
 		};
 		const split = (props, ...groups) => {
 			const used = /* @__PURE__ */ new Set();
@@ -3140,7 +3226,7 @@
 			});
 			return [...picks, rest];
 		};
-		return {
+		const api = {
 			signal,
 			computed,
 			effect,
@@ -3154,8 +3240,12 @@
 			runWithOwner,
 			renderEffect,
 			ErrorBoundary,
-			protect
+			protect,
+			linkedSignal,
+			Loading
 		};
+		Object.defineProperty(api, "holdLoading", { value: holdLoading });
+		return api;
 	}
 
 //#endregion

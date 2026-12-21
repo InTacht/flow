@@ -162,7 +162,9 @@ impl<C: Component> super::component::AnyInstance for OnceInstance<C> {
             super::create_root(|| {
                 let held = props.held();
                 *props = held.clone();
-                C::view(held, scope).into_element().0
+                crate::reactive::component_body(super::reactive::Rust, || {
+                    C::view(held, scope).into_element().0
+                })
             })
         });
         // Placement can adopt another context, but the creating run owns its lifetime.

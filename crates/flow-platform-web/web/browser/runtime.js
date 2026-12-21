@@ -280,7 +280,10 @@ export function createBrowserHost(player) {
         const flow = modules.exports.get("@intacht/flow") ?? {};
         const canvas = createCanvas(call, reactive, dom, active, requestPump, (op, receiver, args) => modules.request(op, receiver, args));
         Object.assign(flow, animation.api, canvas, { PanResponder: gestures.PanResponder });
-        Object.assign(flow, reactive, env.api, { List: lists.render, mount: dom.mount, resource: createResource(call, reactive, active, requestPump), keymap: createKeymap(call, reactive, dom, env.api.platform, requestPump, hot) });
+        const resource = createResource(call, reactive, active, requestPump);
+        // An `async` function makes a resource (`computed(async fn)`), as in flow-js.
+        const computed = (fn, options) => typeof fn === "function" && fn[Symbol.toStringTag] === "AsyncFunction" ? resource.tracked(fn, options) : reactive.computed(fn, options);
+        Object.assign(flow, reactive, env.api, { computed, List: lists.render, mount: dom.mount, resource, keymap: createKeymap(call, reactive, dom, env.api.platform, requestPump, hot) });
         host = createHost(call, reactive, dom, env, active, flow.host);
         flow.host = host.host;
         configureAPIs(flow, modules, dom, active, env, {
