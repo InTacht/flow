@@ -1088,7 +1088,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let listens: Vec<_> = ops
             .iter()
             .filter(|o| {
@@ -1121,7 +1121,7 @@ mod tests {
         host.eval_source(r#"import { text } from "flow:rt"; text(globalThis.log.join("|"));"#)
             .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let log = ops
             .iter()
             .find_map(|o| match o {
@@ -1190,7 +1190,7 @@ mod tests {
         host.eval_source(r#"import { text } from "flow:rt"; text(globalThis.log.join("|"));"#)
             .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let log = ops
             .iter()
             .rev()

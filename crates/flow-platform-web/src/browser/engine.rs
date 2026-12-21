@@ -58,8 +58,14 @@ impl Host for Runtime {
         self.set_environment(&services.environment);
         Ok(())
     }
-    fn take_ops(&self, out: &mut Vec<Op>) {
-        out.append(&mut self.bindings.ops.borrow_mut());
+    fn take_ops(&self) -> flow_kernel::TakenOps {
+        let mut taken = flow_kernel::TakenOps::default();
+        self.bindings
+            .prop_runs
+            .borrow_mut()
+            .take(0, &mut taken.runs);
+        taken.ops = std::mem::take(&mut *self.bindings.ops.borrow_mut());
+        taken
     }
     fn dispatch_event(&self, id: NodeId, event: EventKind, payload: &EventPayload) {
         self.event(

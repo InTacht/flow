@@ -221,7 +221,7 @@ unsafe extern "C" fn open(
     }
     let mut ops = Vec::new();
     child.run_jobs();
-    child.take_ops(&mut ops);
+    ops.extend(child.take_ops().ops);
     let text = latest_text(&ops);
     let id = {
         let mut table = shared.applets.borrow_mut();
@@ -340,7 +340,7 @@ pub(crate) fn clear(shared: &Shared, cx: *mut JsContext) {
 fn refresh(session: &Session) {
     session.host.run_jobs();
     let mut ops = Vec::new();
-    session.host.take_ops(&mut ops);
+    ops.extend(session.host.take_ops().ops);
     let text = latest_text(&ops);
     if !text.is_empty() {
         *session.text.borrow_mut() = text;

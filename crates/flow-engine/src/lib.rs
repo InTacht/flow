@@ -122,6 +122,42 @@ const IDLE_GC_QUIET: Duration = Duration::from_millis(300);
 /// The longest time between idle collections, quiet or not.
 const IDLE_GC_LONGEST: Duration = Duration::from_secs(5);
 
+/// The longest time between idle collections while display frames are
+/// continuous: a collection walks the whole heap, so it stays off frames.
+const IDLE_GC_LONGEST_ANIMATING: Duration = Duration::from_secs(30);
+
+/// How much the JS heap must grow after an idle collection before one runs
+/// between display frames: acyclic garbage is already freed by reference
+/// counting, so a heap that has not grown frees nothing worth a dropped
+/// frame. The larger of this and an eighth of the heap.
+const IDLE_GC_ANIMATING_GROWTH: u64 = 1 << 20;
+
+/// The longest an animation that never stops may put off an idle
+/// collection whose heap has not grown: cycles holding detached native
+/// views weigh little in the JS heap.
+const IDLE_GC_ANIMATING_CEILING: Duration = Duration::from_secs(300);
+
+/// How long after a display frame frames still count as continuous: a few
+/// frames at 60 Hz, so a frame skipped under load does not end it.
+const ANIMATING_GAP: Duration = Duration::from_millis(100);
+
+/// Appends what a host handed over to the engine's op queue and its runs,
+/// which move to where the ops now are.
+#[cfg(any(feature = "js-core", all(feature = "browser", target_arch = "wasm32")))]
+pub(crate) fn append_taken(
+    out: &mut Vec<Op>,
+    runs: &mut Vec<std::ops::Range<usize>>,
+    taken: flow_kernel::TakenOps,
+) {
+    let base = out.len();
+    runs.extend(taken.runs.into_iter().map(|r| base + r.start..base + r.end));
+    if out.is_empty() {
+        *out = taken.ops;
+    } else {
+        out.extend(taken.ops);
+    }
+}
+
 /// The shortest time between two deliveries of mouse motion: a frame at
 /// 120 Hz. Mice report moves far more often (up to 1000 Hz), and a handler
 /// that redraws a crosshair needs no more than one per frame.
@@ -2432,6 +2468,11 @@ struct Driver<M: TextEngine + 'static> {
     /// once; its views stay as they were and no JS runs any more.
     stopped: bool,
     last_gc: Instant,
+    /// Bytes the JS heap held right after the last idle collection.
+    heap_after_gc: u64,
+    /// When the last idle collection ran (`last_gc` also moves when one is
+    /// put off).
+    collected_at: Instant,
     /// When a message or a due timer last gave the engine work
     /// ([`IDLE_GC_QUIET`]).
     last_active: Instant,
@@ -2665,6 +2706,7 @@ impl<M: TextEngine + 'static> Driver<M> {
             frame_turn: false,
             frames_seen: false,
             ops: Vec::new(),
+            op_runs: Vec::new(),
             binds: Vec::new(),
             events: Vec::new(),
             trace: config.trace,
@@ -2672,6 +2714,7 @@ impl<M: TextEngine + 'static> Driver<M> {
             perf_stats_at: None,
             perf_commit: perf::CommitTiming::default(),
             committed_since_gc: false,
+            last_display_frame: None,
             hot: Vec::new(),
             scroll_events: FxHashMap::default(),
             touch_move: None,
@@ -2720,6 +2763,8 @@ impl<M: TextEngine + 'static> Driver<M> {
             assets: config.assets.clone(),
             stopped: false,
             last_gc: Instant::now(),
+            heap_after_gc: 0,
+            collected_at: Instant::now(),
             last_active: Instant::now(),
             posts: posts.clone(),
             clock: config.clock.clone(),
@@ -3180,10 +3225,27 @@ impl<M: TextEngine + 'static> Driver<M> {
 
     /// When the next idle collection may run: a second after the last, once
     /// the engine has been quiet for [`IDLE_GC_QUIET`] (or at the latest
-    /// [`IDLE_GC_LONGEST`] after the last).
+    /// [`IDLE_GC_LONGEST`] after the last, or [`IDLE_GC_LONGEST_ANIMATING`]
+    /// while display frames come one after another).
     fn next_gc(&self) -> Instant {
-        let quiet = (self.last_active + IDLE_GC_QUIET).min(self.last_gc + IDLE_GC_LONGEST);
+        let quiet = (self.last_active + IDLE_GC_QUIET).min(self.last_gc + self.gc_longest());
         (self.last_gc + IDLE_GC_INTERVAL).max(quiet)
+    }
+
+    /// How long an idle collection may wait with the engine busy.
+    fn gc_longest(&self) -> Duration {
+        if self.animating() {
+            IDLE_GC_LONGEST_ANIMATING
+        } else {
+            IDLE_GC_LONGEST
+        }
+    }
+
+    /// Whether display frames come one after another.
+    fn animating(&self) -> bool {
+        self.state
+            .last_display_frame
+            .is_some_and(|at| at.elapsed() < ANIMATING_GAP)
     }
 
     /// Collects cycles when the engine has been idle long enough, so
@@ -3193,8 +3255,21 @@ impl<M: TextEngine + 'static> Driver<M> {
             && self.state.committed_since_gc
             && Instant::now() >= self.next_gc()
         {
+            // Between display frames, only when there is garbage to free:
+            // the pause costs frames whatever it frees. Otherwise the next
+            // quiet moment (the frames stopping) collects.
+            if self.animating() && self.collected_at.elapsed() < IDLE_GC_ANIMATING_CEILING {
+                let floor = self.heap_after_gc;
+                let growth = IDLE_GC_ANIMATING_GROWTH.max(floor / 8);
+                if script.heap_bytes() <= floor.saturating_add(growth) {
+                    self.last_gc = Instant::now();
+                    return;
+                }
+            }
             let start = self.state.trace.then(Instant::now);
             script.collect_garbage();
+            self.heap_after_gc = script.heap_bytes();
+            self.collected_at = Instant::now();
             if let Some(start) = start {
                 log::info!(target: "flow::perf", "gc: {}µs", start.elapsed().as_micros());
             }
@@ -3267,6 +3342,9 @@ struct State<M: TextEngine> {
     /// every turn, or it would wait for good.
     frames_seen: bool,
     ops: Vec<Op>,
+    /// Where in `ops` each run of one component's props, which one element
+    /// update wrote together, begins and ends (sorted, not overlapping).
+    op_runs: Vec<std::ops::Range<usize>>,
     /// List render requests not yet sent to JS.
     binds: Vec<ListBind>,
     /// Events raised by the core (e.g. `onLoadMore`, `onLayout`).
@@ -3281,6 +3359,8 @@ struct State<M: TextEngine> {
     /// `items`; `js` is the rest of the wake-up).
     perf_commit: perf::CommitTiming,
     committed_since_gc: bool,
+    /// When the last display frame arrived (`Message::Frame`).
+    last_display_frame: Option<Instant>,
     /// The embedding app's channel: its URL handler sees the app's URLs
     /// first.
     host: HostChannel,
@@ -3949,12 +4029,12 @@ impl<M: TextEngine> State<M> {
                 // left to bind from the items it has: it applies those ops
                 // first, and the overscan waits for the next round, or a
                 // cell would be bound to an item that is gone.
-                script.take_ops(&mut self.ops);
+                script.take_ops(&mut self.ops, &mut self.op_runs);
                 let unapplied = !self.ops.is_empty();
                 for bind in binds {
                     script.bind_list(bind.list, &bind.binds);
                 }
-                script.take_ops(&mut self.ops);
+                script.take_ops(&mut self.ops, &mut self.op_runs);
                 let mut binds = Vec::new();
                 while frame && !unapplied && paced.left() && self.core.has_paced_list_binds() {
                     let start = Instant::now();
@@ -3964,7 +4044,7 @@ impl<M: TextEngine> State<M> {
                         paced.cells += bind.binds.len();
                         script.bind_list(bind.list, &bind.binds);
                     }
-                    script.take_ops(&mut self.ops);
+                    script.take_ops(&mut self.ops, &mut self.op_runs);
                     paced.ops += self.ops.len() - ops;
                     paced.time += start.elapsed();
                 }
@@ -4014,15 +4094,24 @@ impl<M: TextEngine> State<M> {
                 }
             }
             if let Some(script) = script {
-                script.take_ops(&mut self.ops);
+                script.take_ops(&mut self.ops, &mut self.op_runs);
             }
             js += js_start.elapsed();
             op_count += self.ops.len();
             // A stop drops the rest of the ops, releasing what they hold
             // for Rust classes.
-            let mut ops = self.ops.drain(..);
+            let total = self.ops.len();
+            let mut ops = self.ops.drain(..).peekable();
+            let mut runs = self.op_runs.drain(..).peekable();
+            let mut run_end = 0;
             while let Some(op) = ops.next() {
-                match self.core.apply(op) {
+                // How many ops after this one belong to its run of props.
+                let at = total - ops.len() - 1;
+                while let Some(run) = runs.next_if(|run| run.start <= at) {
+                    run_end = run.end;
+                }
+                let joinable = run_end.saturating_sub(at + 1);
+                match self.core.apply_run(op, &mut ops, joinable) {
                     Ok(()) => {}
                     Err(err) if err.is_fatal() => {
                         self.core.discard_ops(ops.by_ref());
@@ -4044,6 +4133,7 @@ impl<M: TextEngine> State<M> {
                 }
             }
             drop(ops);
+            drop(runs);
             release_spare_ops(&mut self.ops);
             if let Some(batch) = self.core.commit() {
                 commits += 1;
@@ -4551,6 +4641,7 @@ fn handle<M: TextEngine>(script: Option<&Script>, state: &mut State<M>, message:
             state.frame_requested = false;
             state.frame_turn = true;
             state.frames_seen = true;
+            state.last_display_frame = Some(Instant::now());
             state.core.run_frame(flow_kernel::time::now());
             if let Some(script) = script {
                 script.run_frame();

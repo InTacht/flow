@@ -398,6 +398,20 @@ impl Dom {
         });
     }
 
+    /// An element update starts: the ops it queues until [`Dom::end_prop_run`]
+    /// are the props it wrote, which [`flow_kernel::Core::apply_run`] applies as
+    /// one.
+    pub(crate) fn begin_prop_run(&self) {
+        let queued = self.shared.ops.borrow().len();
+        self.shared.prop_runs.borrow_mut().begin(queued);
+    }
+
+    /// The innermost element update ends.
+    pub(crate) fn end_prop_run(&self) {
+        let queued = self.shared.ops.borrow().len();
+        self.shared.prop_runs.borrow_mut().end(queued);
+    }
+
     /// Queues `op`; `Err` (with a thrown error) over the VM's limit.
     fn push(&self, cx: *mut JsContext, op: Op) -> Result<(), JsValue> {
         let mut ops = self.shared.ops.borrow_mut();
@@ -882,6 +896,16 @@ pub(crate) fn root_value(cx: *mut JsContext) -> JsValue {
 /// Queues `op` (for the components' glue).
 pub(crate) fn push_op(cx: *mut JsContext, op: Op) -> Result<(), JsValue> {
     dom(cx).push(cx, op)
+}
+
+/// An element update starts ([`end_prop_run`] ends it).
+pub(crate) fn begin_prop_run(cx: *mut JsContext) {
+    dom(cx).begin_prop_run();
+}
+
+/// The innermost element update ends: its ops are one run of props.
+pub(crate) fn end_prop_run(cx: *mut JsContext) {
+    dom(cx).end_prop_run();
 }
 
 /// A new host element (owned).
@@ -4503,7 +4527,7 @@ mod tests {
         .unwrap();
 
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let settings: Vec<_> = ops
             .into_iter()
             .filter_map(|op| match op {
@@ -4527,7 +4551,7 @@ mod tests {
     /// layout direction left out unless `all`).
     fn ops(host: &Host, all: bool) -> Vec<String> {
         let mut out = Vec::new();
-        host.take_ops(&mut out);
+        out.extend(host.take_ops().ops);
         out.into_iter()
             .filter(|op| {
                 all || !matches!(
@@ -4563,7 +4587,7 @@ mod tests {
     /// The text JS reported with `report(value)` (a text node).
     fn reported(host: &Host) -> Vec<String> {
         let mut out = Vec::new();
-        host.take_ops(&mut out);
+        out.extend(host.take_ops().ops);
         out.into_iter()
             .filter_map(|op| match op {
                 Op::CreateText { text, .. } => Some(text),
@@ -4746,7 +4770,7 @@ mod tests {
     /// The texts made since the last call, and the last text element made.
     fn texts_and_element(host: &Host) -> (Vec<String>, Option<flow_kernel::NodeId>) {
         let mut out = Vec::new();
-        host.take_ops(&mut out);
+        out.extend(host.take_ops().ops);
         let element = out.iter().rev().find_map(|op| match op {
             Op::Create {
                 id,
@@ -5163,7 +5187,7 @@ mod tests {
         let mut texts: HashMap<u32, String> = HashMap::new();
         let apply = |children: &mut HashMap<u32, Vec<u32>>, texts: &mut HashMap<u32, String>| {
             let mut out = Vec::new();
-            host.take_ops(&mut out);
+            out.extend(host.take_ops().ops);
             for op in out {
                 match op {
                     Op::CreateText { id, text } | Op::SetText { id, text } => {
@@ -5465,7 +5489,7 @@ mod tests {
         )
         .unwrap();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         let props: Vec<_> = ops
             .iter()
             .filter_map(|o| match o {
@@ -5510,7 +5534,7 @@ mod tests {
         )
         .unwrap();
         let mut first = Vec::new();
-        host.take_ops(&mut first);
+        first.extend(host.take_ops().ops);
         assert!(
             first.iter().any(|o| matches!(
                 o,
@@ -5522,7 +5546,7 @@ mod tests {
         // Only the element holds the derived node (and, through it, its value).
         host.collect_garbage();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         assert!(
             !ops.iter()
                 .any(|o| matches!(o, Op::Animation(AnimationOp::Release { .. }))),
@@ -5532,7 +5556,7 @@ mod tests {
         host.eval_script("drop.js", "keep = undefined").unwrap();
         host.collect_garbage();
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         assert!(
             ops.iter()
                 .any(|o| matches!(o, Op::Animation(AnimationOp::Release { .. }))),
@@ -5595,7 +5619,7 @@ mod tests {
     /// The tooltips the ops since the last call set.
     fn tooltips(host: &Host) -> Vec<String> {
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.into_iter()
             .filter_map(|o| match o {
                 Op::SetProp {
@@ -5647,7 +5671,7 @@ mod tests {
 
     fn prop_lines(host: &Host) -> Vec<String> {
         let mut ops = Vec::new();
-        host.take_ops(&mut ops);
+        ops.extend(host.take_ops().ops);
         ops.into_iter()
             .filter_map(|op| match op {
                 Op::SetProp { prop, .. } => Some(format!("{prop:?}")),
