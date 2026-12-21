@@ -14,6 +14,7 @@ mod component;
 mod deb;
 mod dev;
 mod dev_port;
+mod doctor;
 mod entry;
 mod flowm;
 mod init;
@@ -171,6 +172,9 @@ enum Command {
         /// (`Screen.js`, ...), loaded on demand: how web apps are published.
         #[arg(long)]
         split: bool,
+        /// Skip the fast read-only prerequisite preflight check.
+        #[arg(long)]
+        no_preflight: bool,
     },
     /// Run an app's tests headless: its test files (`*.test.tsx`,
     /// `*.test.ts`, importing `@intacht/flow/test`), each test opening the app on an
@@ -353,6 +357,18 @@ enum Command {
     },
     /// JSON-RPC 2.0 MCP server on stdin and stdout.
     Mcp,
+    /// Check host toolchains and target SDK prerequisites without downloading or compiling.
+    Doctor {
+        /// Optional app directory or entry file to validate `flow.json`.
+        #[arg(value_name = "ENTRY")]
+        entry: Option<PathBuf>,
+        /// Target whose prerequisites to validate (default: all).
+        #[arg(long, value_enum, default_value_t = doctor::DoctorTarget::All)]
+        target: doctor::DoctorTarget,
+        /// Print a structured JSON report on stdout.
+        #[arg(long)]
+        json: bool,
+    },
     /// Run an app in this system’s native host with hot reload.
     Dev {
         /// The entry module, or the app's directory (default: the current one),
@@ -868,6 +884,9 @@ struct PackageArgs {
     /// relatively, so the site runs from any directory.
     #[arg(long, value_name = "URL", conflicts_with = "run")]
     asset_url: Option<String>,
+    /// Skip the fast read-only target prerequisite preflight check.
+    #[arg(long)]
+    no_preflight: bool,
 }
 
 /// `flow component`'s actions.
@@ -923,7 +942,8 @@ impl Command {
             | Command::Revoke { .. }
             | Command::Screenshot { .. }
             | Command::Inspect { .. }
-            | Command::Mcp => None,
+            | Command::Mcp
+            | Command::Doctor { .. } => None,
         }
     }
 }
@@ -1294,7 +1314,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             out,
             release,
             split,
+            no_preflight,
         } => {
+            if !no_preflight {
+                doctor::preflight_build(&entry)?;
+            }
             check::advise(&entry);
             build::build(&entry, &out, release, split)
         }
@@ -1362,6 +1386,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             })
         }
         Command::Mcp => mcp::serve(),
+        Command::Doctor {
+            entry,
+            target,
+            json,
+        } => doctor::run(entry.as_deref(), target, json),
         Command::Test {
             path,
             entry,
@@ -1462,7 +1491,11 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 run,
                 device,
                 asset_url,
+                no_preflight,
             } = *args;
+            if !no_preflight {
+                doctor::preflight_package(&entry, target)?;
+            }
             check::advise(&entry);
             let mut config = package::read_config(&entry)?;
             config.name = name.or(config.name);
@@ -1844,6 +1877,39 @@ mod command_tests {
         assert!(
             matches!(cli.command, Command::Build { out, .. } if out == std::path::Path::new("custom"))
         );
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "doctor"]).unwrap().command,
+            Command::Doctor {
+                entry: None,
+                target: super::doctor::DoctorTarget::All,
+                json: false
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "doctor", "--target", "android", "--json"])
+                .unwrap()
+                .command,
+            Command::Doctor {
+                entry: None,
+                target: super::doctor::DoctorTarget::Android,
+                json: true
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "build", "--no-preflight"])
+                .unwrap()
+                .command,
+            Command::Build {
+                no_preflight: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "package", "--target", "web", "--no-preflight"])
+                .unwrap()
+                .command,
+            Command::Package(args) if args.no_preflight
+        ));
     }
 
     #[test]
