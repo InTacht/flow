@@ -630,6 +630,7 @@ fn bytecode_of(
         split: false,
         ui_sets: sets.to_vec(),
         development: !release,
+        source_locations: !release,
         ..Default::default()
     })
     .map_err(|e| BuildError::from(e).into_error(entry))?;

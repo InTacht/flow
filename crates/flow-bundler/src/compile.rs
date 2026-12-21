@@ -101,6 +101,7 @@ pub(crate) struct Compiled {
 /// components are hot ([`crate::hot`]); with `meta_path` (the module's
 /// path in the app) its `import.meta.url` is its own. Errors are rendered
 /// with a code frame.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_native(
     path: &Path,
     source_type: SourceType,
@@ -108,6 +109,7 @@ pub(crate) fn compile_native(
     prologue: Option<&str>,
     hot_key: Option<&str>,
     meta_path: Option<&str>,
+    source_file: Option<&str>,
     modules: &NativeModules,
 ) -> Result<Compiled, String> {
     let allocator = Allocator::default();
@@ -150,6 +152,7 @@ pub(crate) fn compile_native(
         source,
         prologue,
         meta_path,
+        source_file,
         modules,
     )?;
     // The scopes once TypeScript and JSX are compiled, for checking imports.

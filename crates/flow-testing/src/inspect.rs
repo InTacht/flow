@@ -121,8 +121,10 @@ impl InspectSession {
                     .screen()
                     .layout(selector)?
                     .ok_or_else(|| format!("`{selector}` matches nothing on screen"))?;
+                let source = self.app.screen().source(selector)?;
                 Ok(LayoutReport::One {
                     selector: selector.to_owned(),
+                    source,
                     x: layout.bounds.origin.x.0,
                     y: layout.bounds.origin.y.0,
                     width: layout.bounds.size.width.0,
@@ -365,6 +367,8 @@ pub enum LayoutReport {
     One {
         /// The selector.
         selector: String,
+        /// Dev-mode JSX source location, if available.
+        source: Option<crate::screen::SourceLocation>,
         /// Left.
         x: f32,
         /// Top.
@@ -635,5 +639,45 @@ mod tests {
         assert!(json.contains("\"reactiveEvalUs\":4"));
         assert!(json.contains("\"textCacheHits\":9"));
         assert!(json.contains("\"commitCount\":1"));
+    }
+
+    #[test]
+    fn dev_bundle_records_source_location_on_tree_and_layout() {
+        let dir = std::env::temp_dir().join(format!("flow-inspect-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = dir.join("App.tsx");
+        std::fs::write(
+            &entry,
+            "import { mount, View, Text } from \"@intacht/flow\";\n\
+             function App() {\n\
+               return <View testID=\"root-box\"><Text testID=\"hello\">Hi</Text></View>;\n\
+             }\n\
+             mount(App);\n",
+        )
+        .unwrap();
+        let mut session = open_tsx(&entry, vec![flow_base::registry()]).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let tree = session.tree();
+        let hello = find_test_id(&tree, "hello").expect("hello node");
+        let src = hello.source.as_ref().expect("source location");
+        assert_eq!(src.file, "App.tsx");
+        assert_eq!(src.line, 3);
+        let layout = session.layout(Some("id:hello")).unwrap();
+        match layout {
+            LayoutReport::One { source, .. } => {
+                let s = source.expect("layout source");
+                assert_eq!(s.file, "App.tsx");
+                assert_eq!(s.line, 3);
+            }
+            LayoutReport::Tree(_) => panic!("expected LayoutReport::One"),
+        }
+    }
+
+    fn find_test_id<'a>(node: &'a TreeNode, id: &str) -> Option<&'a TreeNode> {
+        if node.test_id.as_deref() == Some(id) {
+            return Some(node);
+        }
+        node.children.iter().find_map(|c| find_test_id(c, id))
     }
 }

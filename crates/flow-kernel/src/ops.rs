@@ -3936,6 +3936,9 @@ pub enum Prop {
     /// `testID`: an identifier for UI tests.
     #[prop(js = "testID")]
     TestId(Option<Arc<str>>),
+    /// `__flowSource`: dev-only JSX source location (`<file>:<line>:<col>`).
+    #[prop(js = "__flowSource", internal)]
+    SourceLocation(Option<crate::SourceLocation>),
     /// `sharedElement`: the tag matched across a navigation transition.
     #[prop(js = "sharedElement")]
     SharedElement(Option<Arc<str>>),
