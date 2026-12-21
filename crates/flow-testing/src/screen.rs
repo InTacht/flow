@@ -2632,10 +2632,23 @@ impl Screen {
                     };
                     if ids.is_empty() && !trimmed.is_empty() {
                         matching(&|id, v| {
-                            (v.role != AccessibilityRole::None
-                                || v.input.is_some()
-                                || v.focusable == Some(true)
-                                || !v.events.is_empty())
+                            matches!(
+                                v.role,
+                                AccessibilityRole::Button
+                                    | AccessibilityRole::ImageButton
+                                    | AccessibilityRole::Link
+                                    | AccessibilityRole::Checkbox
+                                    | AccessibilityRole::Switch
+                                    | AccessibilityRole::Radio
+                                    | AccessibilityRole::Tab
+                                    | AccessibilityRole::Menuitem
+                                    | AccessibilityRole::Textbox
+                                    | AccessibilityRole::Search
+                                    | AccessibilityRole::Combobox
+                                    | AccessibilityRole::Spinbutton
+                                    | AccessibilityRole::Adjustable
+                            ) && v.frame.size.width.0 > 0.0
+                                && v.frame.size.height.0 > 0.0
                                 && exact.matches(&self.name(id))
                         })
                     } else {
