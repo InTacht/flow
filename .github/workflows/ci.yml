@@ -27,7 +27,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: latest
+          version: "0.8.0"
       - name: Install clippy and pinned nightly rustfmt
         run: |
           rustup component add clippy
@@ -85,7 +85,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: latest
+          version: "0.8.0"
       - name: Fetch and check Linux GUI crates
         run: |
           xqua fetch --json
@@ -100,7 +100,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: latest
+          version: "0.8.0"
       - name: Validate workspace, fetch, and check
         run: |
           xqua task ls --json
@@ -118,7 +118,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: latest
+          version: "0.8.0"
       - name: Exclude xqua home from Windows Defender
         shell: pwsh
         run: |

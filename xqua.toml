@@ -1,6 +1,6 @@
-# Workspace declaration for InTacht/flow on xqua 0.7.0 (schema 1).
+# Workspace declaration for InTacht/flow on xqua 0.8.0 (schema 1).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
-# ceiling: `xqua intel symbols` on 0.6.2 still exits 101. The JS syntax tokenizer panics because a byte index is not a char boundary (observed on a multibyte UTF-8 scalar in TypeScript). revisit: an xqua indexer fix.
+# ceiling: `xqua intel symbols` on 0.8.0 still exits 101. The JS syntax tokenizer panics because a byte index is not a char boundary (observed on a multibyte UTF-8 scalar in TypeScript). revisit: an xqua indexer fix.
 
 [workspace]
 schema = 1
