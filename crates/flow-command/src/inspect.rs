@@ -21,6 +21,8 @@ pub(crate) struct InspectArgs<'a> {
     pub(crate) scheme: Option<&'a str>,
     pub(crate) viewport: Option<&'a str>,
     pub(crate) reduced_motion: Option<bool>,
+    pub(crate) x: Option<u32>,
+    pub(crate) y: Option<u32>,
 }
 
 pub(crate) fn inspect(args: InspectArgs<'_>) -> anyhow::Result<()> {
@@ -68,6 +70,12 @@ fn args_json(args: &InspectArgs<'_>) -> Value {
     if let Some(reduced) = args.reduced_motion {
         map.insert("reducedMotion".into(), json!(reduced));
     }
+    if let Some(x) = args.x {
+        map.insert("x".into(), json!(x));
+    }
+    if let Some(y) = args.y {
+        map.insert("y".into(), json!(y));
+    }
     value
 }
 
@@ -90,6 +98,7 @@ pub(crate) fn split_args(
                 | "prefer"
                 | "logs"
                 | "perf"
+                | "color"
         )
     };
     match (attach, args) {
@@ -100,7 +109,7 @@ pub(crate) fn split_args(
             anyhow::bail!("inspect {op} needs an entry, or --attach")
         }
         _ => anyhow::bail!(
-            "usage: flow inspect <entry> <tree|layout|state|press|type|scroll|hover|clock|prefer|logs|perf>"
+            "usage: flow inspect <entry> <tree|layout|state|press|type|scroll|hover|clock|prefer|logs|perf|color>"
         ),
     }
 }

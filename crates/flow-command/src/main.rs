@@ -354,6 +354,12 @@ enum Command {
         /// prefer reduced motion.
         #[arg(long)]
         reduced_motion: Option<bool>,
+        /// Pixel X coordinate for color.
+        #[arg(long)]
+        x: Option<u32>,
+        /// Pixel Y coordinate for color.
+        #[arg(long)]
+        y: Option<u32>,
     },
     /// JSON-RPC 2.0 MCP server on stdin and stdout.
     Mcp,
@@ -1367,6 +1373,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             scheme,
             viewport,
             reduced_motion,
+            x,
+            y,
         } => {
             let (entry, op) = inspect::split_args(attach.is_some(), &args)?;
             let entry = entry.map(std::path::PathBuf::from);
@@ -1383,6 +1391,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 scheme: scheme.as_deref(),
                 viewport: viewport.as_deref(),
                 reduced_motion,
+                x,
+                y,
             })
         }
         Command::Mcp => mcp::serve(),
@@ -1909,6 +1919,19 @@ mod command_tests {
                 .unwrap()
                 .command,
             Command::Package(args) if args.no_preflight
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "flow", "inspect", "App.tsx", "color", "--x", "10", "--y", "20", "--json"
+            ])
+            .unwrap()
+            .command,
+            Command::Inspect {
+                x: Some(10),
+                y: Some(20),
+                json: true,
+                ..
+            }
         ));
     }
 

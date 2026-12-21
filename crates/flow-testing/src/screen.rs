@@ -2617,15 +2617,40 @@ impl Screen {
                     .filter(|v| v == id && inside(*v))
                     .collect(),
                 Matcher::Any(want) => {
-                    let exact = TextMatch::Exact(want.trim().to_owned());
+                    let trimmed = want.trim();
+                    let exact = TextMatch::Exact(trimmed.to_owned());
                     let ids = matching(&|_, v| is(&v.test_id, want));
                     let ids = if ids.is_empty() {
                         matching(&|_, v| is(&v.label, want))
                     } else {
                         ids
                     };
-                    if ids.is_empty() {
+                    let ids = if ids.is_empty() {
                         matching(&|_, v| shows_text(v, &exact))
+                    } else {
+                        ids
+                    };
+                    if ids.is_empty() && !trimmed.is_empty() {
+                        matching(&|id, v| {
+                            matches!(
+                                v.role,
+                                AccessibilityRole::Button
+                                    | AccessibilityRole::ImageButton
+                                    | AccessibilityRole::Link
+                                    | AccessibilityRole::Checkbox
+                                    | AccessibilityRole::Switch
+                                    | AccessibilityRole::Radio
+                                    | AccessibilityRole::Tab
+                                    | AccessibilityRole::Menuitem
+                                    | AccessibilityRole::Textbox
+                                    | AccessibilityRole::Search
+                                    | AccessibilityRole::Combobox
+                                    | AccessibilityRole::Spinbutton
+                                    | AccessibilityRole::Adjustable
+                            ) && v.frame.size.width.0 > 0.0
+                                && v.frame.size.height.0 > 0.0
+                                && exact.matches(&self.name(id))
+                        })
                     } else {
                         ids
                     }
@@ -4638,5 +4663,68 @@ mod tests {
         screen.apply(&batch(vec![linked(Vec::new())]));
         assert_eq!(pick(&screen, "Privacy"), Pick::None);
         assert_eq!(screen.span(102), None);
+    }
+
+    #[test]
+    fn bare_selector_falls_back_to_accessible_name_after_test_id() {
+        let mut screen = Screen::default();
+        let mut btn_props = flow_kernel::ViewProps::default();
+        btn_props.accessibility.role = AccessibilityRole::Button;
+        let mut press_events = EventMask::default();
+        press_events.set(EventKind::Press, true);
+        let mut winner_props = flow_kernel::ViewProps::default();
+        winner_props.test_id = Some("Save".into());
+        let mut other_btn = flow_kernel::ViewProps::default();
+        other_btn.accessibility.role = AccessibilityRole::Button;
+        screen.apply(&batch(vec![
+            create(2, ViewKind::View),
+            frame(2, 0.0, 0.0, 120.0, 44.0),
+            MountItem::ViewProps {
+                id: 2,
+                props: Box::new(btn_props),
+            },
+            MountItem::Events {
+                id: 2,
+                events: press_events,
+            },
+            insert(1, 2),
+            create(3, ViewKind::Text),
+            frame(3, 0.0, 0.0, 60.0, 44.0),
+            text(3, "Save "),
+            insert(2, 3),
+            create(7, ViewKind::Text),
+            frame(7, 60.0, 0.0, 60.0, 44.0),
+            text(7, "Changes"),
+            insert(2, 7),
+            create(4, ViewKind::View),
+            frame(4, 0.0, 60.0, 120.0, 44.0),
+            MountItem::ViewProps {
+                id: 4,
+                props: Box::new(winner_props),
+            },
+            insert(1, 4),
+            create(5, ViewKind::View),
+            frame(5, 0.0, 120.0, 120.0, 44.0),
+            MountItem::ViewProps {
+                id: 5,
+                props: Box::new(other_btn),
+            },
+            insert(1, 5),
+            create(6, ViewKind::Text),
+            frame(6, 0.0, 0.0, 120.0, 44.0),
+            text(6, "Save"),
+            insert(5, 6),
+        ]));
+        // Accessible name fallback matches the button via its child text.
+        assert_eq!(
+            screen.resolve(&Selector::parse("Save Changes").unwrap()),
+            vec![2]
+        );
+        assert_eq!(
+            screen.pressable(&Selector::parse("Save Changes").unwrap()),
+            Pick::One(2)
+        );
+        // Explicit testID still wins over accessible name.
+        assert_eq!(screen.resolve(&Selector::parse("Save").unwrap()), vec![4]);
     }
 }
