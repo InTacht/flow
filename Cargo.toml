@@ -172,7 +172,7 @@ zstd = { version = "0.14", default-features = false }
 tar = { version = "0.4", default-features = false }
 # Pruning the web runtime to what an app uses (`flow package --target web`).
 wasmparser = { version = "0.262", default-features = false, features = ["std", "validate", "simd"] }
-base64 = "0.22"
+base64 = "0.23"
 getrandom = "0.3"
 slab = "0.4"
 percent-encoding = "2.3"
