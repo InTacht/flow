@@ -93,7 +93,7 @@ jobs:
 
   macos:
     name: macOS (xqua check platform crates)
-    runs-on: macos-26
+    runs-on: ${{ github.repository == 'InTacht/flow' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
