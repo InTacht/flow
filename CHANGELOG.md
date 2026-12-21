@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- Reactivity and async UI: post-handler effect batching, `linkedSignal`, async `computed`, and `<Loading>` boundaries across kernel, JS, and web runtimes (#28).
+- Static JSX template instantiation via `Op::CreateTemplate` across kernel, bundler, JS, and web runtimes (#27).
+- Dev-loop ergonomics: incremental Rolldown HMR graph and transform cache, incremental `.flow/tsc.tsbuildinfo` type checks, HMR skip of unchanged asset rehashes, `--auto-reload` / `FLOW_AUTO_RELOAD` (additive `Hello.auto_reload`), and raising the soft open-file limit at CLI startup (#29).
+
+### Changed
+
+- Upgraded `wgpu` and `naga` to `30.0.2` and `quickjs-jit` / `quickjs-jit-stdlib` to `0.15.1` (`bc29` bytecode version) (#25).
+- Engine performance: batched Rust prop runs in one commit batch, indexed event handlers with `O(released)` cleanup, dropped kept elements when `each` rows leave, and skipped idle JS GC during animations (#26).
+- Infrastructure and release pipeline: split iOS builds into a parallel `build-ios` job on macOS (cutting `macos-arm64` release build time from 161m to 72m), pinned `xqua` to `0.8.0` across toolchain config and CI/Release workflows, removed stale `macos-x86_64` host mappings, and removed dead `phase_line` code (#24).
+- Switched the `macOS` CI job to `blacksmith-6vcpu-macos-26` on same-repo runs after a GitHub-hosted runner acquisition failure (#27).
+- Bumped `base64` to `0.23.1` (#23) and website `wrangler` to `4.176.0` (#20).
+
+### Fixed
+
+- Fixed the `@intacht/flow` module name in `crates/flow-platform-web/web/browser/hot.test.mjs` (#29).
+
 ## [0.2.1] - 2026-12-17
 
 ### Added
