@@ -410,10 +410,13 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
-          xqua build --release -p flow-ios-app --target aarch64-apple-ios
-          xqua build --release -p flow-ios-app --target aarch64-apple-ios-sim
-          xqua build --release -p flow-ios-host --target aarch64-apple-ios-sim
-          xqua build --release -p flow-ios-host --target aarch64-apple-ios-macabi
+          # ceiling: native xqua 0.10.1 fails to link the iOS binaries: the bindings
+          # QuickJS generates for iOS name its js_* symbols without the Mach-O
+          # underscore. revisit: rustfmt available to xqua build scripts.
+          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
+          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
+          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
+          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-macabi
       - name: Package iOS component archive
         shell: bash
         run: |
