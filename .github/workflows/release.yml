@@ -246,7 +246,10 @@ jobs:
           sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
           # Keep the SDK outside the worktree (xqua walks the workspace) and
           # outside RUNNER_TEMP (it can vanish during the long compile window).
-          sdk_root="${HOME}/.flow-android-sdk"
+          # It has to be under /usr: the xqua build script sandbox runs compilers
+          # from there and denies the NDK's clang under $HOME.
+          sdk_root=/usr/local/lib/flow-android-sdk
+          sudo install -d -o "$(id -u)" -g "$(id -g)" "$sdk_root"
           mkdir -p "$sdk_root/cmdline-tools"
           curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
             https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
@@ -308,8 +311,8 @@ jobs:
             || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
           ls -la "$ANDROID_HOME/build-tools"
-          # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths (both
-          # $HOME/.flow-android-sdk and nested xqua ~/.xqua). revisit: scoped allowlist / Wave 3 native task kinds.
+          # ceiling: the default xqua exec sandbox keeps the nested xqua's home
+          # outside rw_paths. revisit: scoped allowlist / Wave 3 native task kinds.
           xqua exec --sandbox off -p xtask --bin xtask -- android --release
           xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
       - name: Package the web and Android component archives
