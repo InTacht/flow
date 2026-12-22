@@ -73,6 +73,9 @@ jobs:
     name: Linux (xqua fmt, lint, test, starter)
     needs: changes
     runs-on: ubuntu-24.04
+    env:
+      APT_ARCHIVES: /var/tmp/flow-apt-archives
+      APT_PACKAGES: libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libwebkitgtk-6.0-dev
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,11 +99,39 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: "0.10.1"
+      # The key hashes the exact packages apt resolves, so a repository update
+      # changes it and only the changed packages are downloaded again.
+      - name: Resolve Linux GTK and WebKitGTK dev libraries
+        id: apt
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          mkdir -p "$APT_ARCHIVES"
+          uris=$(apt-get install -qq --print-uris $APT_PACKAGES)
+          hash=$(awk '{ print $2, $4 }' <<<"$uris" | sort | sha256sum | cut -d ' ' -f 1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+      - name: Restore apt package cache
+        if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.APT_ARCHIVES }}
+          key: apt-v1-ubuntu-24.04-${{ runner.arch }}-${{ steps.apt.outputs.hash }}
+          restore-keys: |
+            apt-v1-ubuntu-24.04-${{ runner.arch }}-
       - name: Install Linux GTK and WebKitGTK dev libraries
         if: needs.changes.outputs.rust == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libwebkitgtk-6.0-dev
+          set -euo pipefail
+          sudo apt-get install -y \
+            -o Dir::Cache::Archives="$APT_ARCHIVES" \
+            -o APT::Keep-Downloaded-Packages=true \
+            $APT_PACKAGES
+          sudo apt-get autoclean -y -o Dir::Cache::Archives="$APT_ARCHIVES"
+          # apt leaves root-only entries that the cache step cannot read.
+          sudo rm -rf "$APT_ARCHIVES/partial" "$APT_ARCHIVES/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$APT_ARCHIVES"
+          du -sh "$APT_ARCHIVES"
       - name: Install clippy and pinned nightly rustfmt
         if: needs.changes.outputs.rust == 'true'
         run: |
