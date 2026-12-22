@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Fixed
+
+- `TimeField` and the time in `DatePicker`: a key typed right after another could count the earlier digit twice and set the wrong time.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
