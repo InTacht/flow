@@ -47,7 +47,7 @@ jobs:
             runtime_pkgs: flow-linux-host flow-linux-app
             ext: ""
             archive_ext: tar.gz
-          - os: macos-26
+          - os: ${{ github.repository == 'InTacht/flow' && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
             triple: aarch64-apple-darwin
             host: macos-arm64
             runtime_dir: macos
@@ -374,7 +374,7 @@ jobs:
 
   build-ios:
     name: Build ios (macos-arm64)
-    runs-on: macos-26
+    runs-on: ${{ github.repository == 'InTacht/flow' && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     timeout-minutes: 180
     permissions:
       contents: read
