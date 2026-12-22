@@ -71,6 +71,29 @@ pub(crate) fn set_auto_reload(on: bool) {
     AUTO_RELOAD.store(on, Ordering::Relaxed);
 }
 
+/// Optional per-session token applied to dev servers started with `--lan`.
+static LAN_AUTH_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+/// Sets the per-session auth token for subsequent dev servers.
+pub(crate) fn set_lan_auth_token(token: Option<String>) {
+    *LAN_AUTH_TOKEN.lock().expect("lan auth token lock") = token;
+}
+
+/// Generates a 128-bit random lowercase hex token using the OS CSPRNG.
+pub(crate) fn generate_session_token() -> anyhow::Result<String> {
+    use ring::rand::SecureRandom as _;
+    let rng = ring::rand::SystemRandom::new();
+    let mut bytes = [0u8; 16];
+    rng.fill(&mut bytes)
+        .map_err(|_| anyhow::anyhow!("failed to generate random dev session token"))?;
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{b:02x}");
+    }
+    Ok(out)
+}
+
 /// Where a dev server listens.
 #[derive(Clone, Copy)]
 pub(crate) struct Listen {
@@ -120,6 +143,9 @@ impl DevSession {
         server.install_commands(install_commands(&app_dir));
         server.set_limits(limits.map(|l| l.to_string()));
         server.set_auto_reload(AUTO_RELOAD.load(Ordering::Relaxed));
+        if let Some(token) = LAN_AUTH_TOKEN.lock().expect("lan auth token lock").clone() {
+            server.set_auth_token(Some(token));
+        }
         server.inspect_session();
         // Browsers too, when there is a web runtime to serve (`flow run
         // --target web` builds it in a checkout).
@@ -197,20 +223,30 @@ impl DevSession {
     /// Prints where hosts can connect.
     pub(crate) fn print_urls(&self) {
         let port = self.server.local_addr().port();
-        ui::note(format!("dev server {}", self.local_url()));
+        let token = self.server.auth_token();
+        let suffix = token
+            .as_deref()
+            .map(|t| format!("?token={t}"))
+            .unwrap_or_default();
+        ui::note(format!("dev server {}{suffix}", self.local_url()));
+        if let Some(token) = &token {
+            ui::detail(format!("lan auth token: {token}"));
+        }
         if let Some(live) = &self.live {
             ui::detail(format!("inspect {}", live.addr()));
         }
         let web = self.server.serves_web();
         if web {
-            ui::detail(format!("browsers: {}", self.web_url()));
+            ui::detail(format!("browsers: {}{suffix}", self.web_url()));
         }
         for ip in self.network_ips() {
             ui::detail(format!(
-                "devices on this network: ws://{ip}:{port}{WS_PATH}"
+                "devices on this network: ws://{ip}:{port}{WS_PATH}{suffix}"
             ));
             if web {
-                ui::detail(format!("browsers on this network: http://{ip}:{port}/"));
+                ui::detail(format!(
+                    "browsers on this network: http://{ip}:{port}/{suffix}"
+                ));
             }
         }
     }
@@ -219,9 +255,19 @@ impl DevSession {
     /// address to open here, and dimmed, the same on this network (phones).
     pub(crate) fn print_web_url(&self) {
         let port = self.server.local_addr().port();
-        ui::note(format!("open in a browser: {}", ui::link(&self.web_url())));
+        let token = self.server.auth_token();
+        let suffix = token
+            .as_deref()
+            .map(|t| format!("?token={t}"))
+            .unwrap_or_default();
+        ui::note(format!(
+            "open in a browser: {}",
+            ui::link(&format!("{}{suffix}", self.web_url()))
+        ));
         if let Some(ip) = self.network_ips().first() {
-            ui::detail(ui::dim(format!("on this network: http://{ip}:{port}/")));
+            ui::detail(ui::dim(format!(
+                "on this network: http://{ip}:{port}/{suffix}"
+            )));
         }
     }
 

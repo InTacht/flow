@@ -1129,3 +1129,58 @@ fn auto_reload_is_sent_in_hello_and_off_in_test_sessions() {
     test_server.test_session();
     assert!(!read_hello(&test_server));
 }
+
+#[test]
+fn auth_token_guards_http_and_ws_endpoints() {
+    use std::io::{Read as _, Write as _};
+
+    let server = DevServer::start("127.0.0.1:0".parse().unwrap(), "bc-1", None, |_| {}).unwrap();
+    server.publish(
+        vec![1],
+        "console.log('ok')".into(),
+        None,
+        AppInfo::default(),
+        None,
+        Vec::new(),
+    );
+    let token = "0123456789abcdef0123456789abcdef";
+    server.set_auth_token(Some(token.into()));
+    let addr = server.local_addr();
+
+    let get = |path: &str, extra_header: Option<&str>| -> String {
+        let mut stream = std::net::TcpStream::connect(addr).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let header = extra_header.map(|h| format!("{h}\r\n")).unwrap_or_default();
+        let req =
+            format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n{header}Connection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).unwrap();
+        resp
+    };
+
+    assert!(get("/bundle.js", None).starts_with("HTTP/1.1 401 "));
+    assert!(get("/bundle.js?token=wrong", None).starts_with("HTTP/1.1 401 "));
+    let with_query = get(&format!("/bundle.js?token={token}"), None);
+    assert!(with_query.starts_with("HTTP/1.1 200 "), "{with_query}");
+    assert!(
+        with_query
+            .to_ascii_lowercase()
+            .contains(&format!("set-cookie: flow_dev_token={token}")),
+        "{with_query}"
+    );
+    let with_bearer = get(
+        "/bundle.js",
+        Some(&format!("Authorization: Bearer {token}")),
+    );
+    assert!(with_bearer.starts_with("HTTP/1.1 200 "), "{with_bearer}");
+    let with_cookie = get(
+        "/bundle.js",
+        Some(&format!("Cookie: flow_dev_token={token}")),
+    );
+    assert!(with_cookie.starts_with("HTTP/1.1 200 "), "{with_cookie}");
+
+    // Unauthenticated WebSocket is rejected; ?token= succeeds.
+    assert!(tungstenite::connect(format!("ws://{addr}{WS_PATH}")).is_err());
+    assert!(tungstenite::connect(format!("ws://{addr}{WS_PATH}?token={token}")).is_ok());
+}

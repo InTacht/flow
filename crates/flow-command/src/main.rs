@@ -390,6 +390,14 @@ enum Command {
         /// and network targets, or loopback for local targets.
         #[arg(long)]
         host: Option<Ipv4Addr>,
+        /// Bind to 0.0.0.0 so devices on the local network can connect
+        /// (protected by a per-session token by default).
+        #[arg(long, conflicts_with = "host")]
+        lan: bool,
+        /// Disable per-session authentication for `--lan` (exposes the dev
+        /// server openly on the local network).
+        #[arg(long, requires = "lan")]
+        lan_no_auth: bool,
         /// Minify and strip debug info.
         #[arg(long)]
         release: bool,
@@ -1440,6 +1448,8 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             entry,
             port,
             host,
+            lan,
+            lan_no_auth,
             release,
             limits,
             target,
@@ -1449,12 +1459,22 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         } => {
             no_limits_for_rust(&entry, limits)?;
             dev::set_auto_reload(auto_reload);
-            // `--server-only` serves hosts started elsewhere, on other
-            // machines too; a host `flow dev` starts is on the network only
-            // as `flow run` starts it.
+            if lan && !lan_no_auth {
+                dev::set_lan_auth_token(Some(dev::generate_session_token()?));
+            } else {
+                dev::set_lan_auth_token(None);
+                if lan && lan_no_auth {
+                    ui::warn(
+                        "warning: --lan-no-auth exposes this dev server on the local network without authentication",
+                    );
+                }
+            }
+            // `--server-only` and `--lan` serve hosts started elsewhere, on
+            // other machines too; a host `flow dev` starts is on the network
+            // only as `flow run` starts it.
             let mut listen = dev::Listen::new(
                 port.unwrap_or_default(),
-                server_only || target.uses_network(),
+                server_only || lan || target.uses_network(),
             );
             if let Some(host) = host {
                 listen.host = host;
@@ -2041,6 +2061,28 @@ mod command_tests {
             }
         ));
         assert!(Cli::try_parse_from(["flow", "dev", "--server-only", "--target", "ios"]).is_err());
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "dev", "--lan"])
+                .unwrap()
+                .command,
+            Command::Dev {
+                lan: true,
+                lan_no_auth: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["flow", "dev", "--lan", "--lan-no-auth"])
+                .unwrap()
+                .command,
+            Command::Dev {
+                lan: true,
+                lan_no_auth: true,
+                ..
+            }
+        ));
+        assert!(Cli::try_parse_from(["flow", "dev", "--lan-no-auth"]).is_err());
+        assert!(Cli::try_parse_from(["flow", "dev", "--lan", "--host", "127.0.0.1"]).is_err());
     }
 
     #[test]

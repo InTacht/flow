@@ -177,6 +177,9 @@ struct Shared {
     /// What a test session fixes of its app's environment
     /// ([`DevServer::set_test_environment`]).
     test_environment: Mutex<crate::protocol::TestEnvironment>,
+    /// Optional per-session token required on HTTP and WebSocket requests
+    /// (`flow dev --lan` sets one by default).
+    auth_token: Mutex<Option<String>>,
     /// What answers a test session's app's requests.
     test_network: Mutex<Option<Arc<dyn TestNetwork>>>,
 }
@@ -249,6 +252,7 @@ impl DevServer {
             test_storage: Mutex::default(),
             test_trace: AtomicBool::new(false),
             test_environment: Mutex::default(),
+            auth_token: Mutex::new(None),
             test_network: Mutex::new(None),
         });
         let listener = runtime.block_on(tokio::net::TcpListener::bind(addr))?;
@@ -261,6 +265,10 @@ impl DevServer {
             .fallback(web_file)
             .layer(axum::middleware::from_fn(addresses_only))
             .route(WS_PATH, get(upgrade))
+            .layer(axum::middleware::from_fn_with_state(
+                shared.clone(),
+                check_auth,
+            ))
             .with_state(shared.clone());
         runtime.spawn(async move {
             // Small hot-reload and test frames would otherwise wait on Nagle
@@ -347,6 +355,21 @@ impl DevServer {
     /// test sessions ([`DevServer::test_session`]). Off by default.
     pub fn set_auto_reload(&self, on: bool) {
         self.shared.auto_reload.store(on, Ordering::Relaxed);
+    }
+
+    /// Requires `token` on HTTP and WebSocket requests (`Authorization: Bearer`,
+    /// `?token=`, or `flow_dev_token` cookie). `None` disables auth.
+    pub fn set_auth_token(&self, token: Option<String>) {
+        *self.shared.auth_token.lock().expect("auth token lock") = token;
+    }
+
+    /// The active per-session auth token, if any.
+    pub fn auth_token(&self) -> Option<String> {
+        self.shared
+            .auth_token
+            .lock()
+            .expect("auth token lock")
+            .clone()
     }
 
     /// Live inspect on `flow run` / `flow dev`. Hosts take steps, as in a
@@ -692,6 +715,86 @@ pub(crate) fn wants_page(method: &Method, uri: &Uri, headers: &HeaderMap) -> boo
                 kind.eq_ignore_ascii_case("text/html")
                     || kind.eq_ignore_ascii_case("application/xhtml+xml")
             })
+}
+
+/// Constant-time equality comparison for session tokens.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn query_token(query: Option<&str>) -> Option<&str> {
+    let query = query?;
+    for pair in query.split('&') {
+        if let Some(value) = pair.strip_prefix("token=") {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn cookie_token(headers: &HeaderMap) -> Option<&str> {
+    for value in headers.get_all(header::COOKIE) {
+        let Ok(raw) = value.to_str() else {
+            continue;
+        };
+        for part in raw.split(';') {
+            if let Some(token) = part.trim().strip_prefix("flow_dev_token=") {
+                return Some(token);
+            }
+        }
+    }
+    None
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = raw.split_once(' ')?;
+    scheme
+        .eq_ignore_ascii_case("bearer")
+        .then_some(token.trim())
+}
+
+async fn check_auth(
+    State(shared): State<Arc<Shared>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let expected = shared.auth_token.lock().expect("auth token lock").clone();
+    let Some(expected) = expected else {
+        return next.run(req).await;
+    };
+    let expected_bytes = expected.as_bytes();
+    let matched_query =
+        query_token(req.uri().query()).is_some_and(|t| ct_eq(t.as_bytes(), expected_bytes));
+    let matched_bearer =
+        bearer_token(req.headers()).is_some_and(|t| ct_eq(t.as_bytes(), expected_bytes));
+    let matched_cookie =
+        cookie_token(req.headers()).is_some_and(|t| ct_eq(t.as_bytes(), expected_bytes));
+    if !matched_query && !matched_bearer && !matched_cookie {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "missing or invalid dev session token",
+        )
+            .into_response();
+    }
+    let is_upgrade = req.headers().contains_key(header::UPGRADE);
+    let mut response = next.run(req).await;
+    if matched_query
+        && !is_upgrade
+        && let Ok(cookie) = axum::http::HeaderValue::from_str(&format!(
+            "flow_dev_token={expected}; HttpOnly; SameSite=Lax; Path=/"
+        ))
+    {
+        response.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    response
 }
 
 async fn upgrade(
