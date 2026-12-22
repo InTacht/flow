@@ -4518,7 +4518,7 @@ fn install_stripped(
 
 /// The target directory Cargo reports for the workspace at `workspace`.
 pub(crate) fn cargo_target_directory(workspace: &Path) -> Option<PathBuf> {
-    let out = Command::new(cargo())
+    let out = crate::toolchain::cargo_metadata_command()
         .args([
             "metadata",
             "--format-version",

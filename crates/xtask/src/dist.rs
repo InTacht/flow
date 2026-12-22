@@ -65,7 +65,7 @@ pub(crate) fn dist() -> anyhow::Result<()> {
     if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         let step = term::Step::start("checking crates/gpui/Cargo.lock");
         term::run(
-            crate::cargo::command("fetch")
+            crate::cargo::cargo_locked("fetch")
                 .current_dir(&root)
                 .args(["--manifest-path", "crates/gpui/Cargo.toml"]),
         )
@@ -156,17 +156,18 @@ pub(crate) fn dist() -> anyhow::Result<()> {
         for file in &built {
             remove(file)?;
         }
-        cargo(
-            &[
-                "build",
-                "--release",
-                "--manifest-path",
-                "crates/gpui/Cargo.toml",
-                "--target-dir",
-                "target",
-                "-p",
-                package,
-            ],
+        term::cargo(
+            crate::cargo::cargo_locked("build")
+                .current_dir(&root)
+                .args([
+                    "--release",
+                    "--manifest-path",
+                    "crates/gpui/Cargo.toml",
+                    "--target-dir",
+                    "target",
+                    "-p",
+                    package,
+                ]),
             "the development host for GPUI",
         )?;
         let host = built

@@ -27,7 +27,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Install clippy and pinned nightly rustfmt
         run: |
           rustup component add clippy
@@ -64,13 +64,28 @@ jobs:
       - name: Starter, UI, and showcase check and headless test
         run: |
           xqua exec -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
-          # ceiling: cold flow check still downloads tsc into ~/.cache/flow when ~/.xqua/toolchains/js/tsgo has no host binary (xqua toolchain resolve --tsgo without --fetch is toolchain.not_installed). revisit: prefetch with xqua toolchain resolve --tsgo --fetch before these checks.
+          # ceiling: `flow check` executes `tsc` from `~/.cache/flow/` (blocked by Landlock even with `--network`: os error 13). revisit: xqua native TS/JS or explicit rw/ro path grants.
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/starter
           xqua exec -p flow-command --bin flow -- test examples/starter
           xqua exec --sandbox off -p flow-command --bin flow -- check examples/play
           xqua exec -p flow-command --bin flow -- test examples/play
       - name: Website build task
         run: xqua task run site-build --json
+      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
+        run: |
+          set -euo pipefail
+          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"
+          xqua fetch --json >/dev/null
+          for phase in cold warm; do
+            for op in check build test; do
+              t0=$(python3 -c 'import time; print(time.monotonic())')
+              xqua "$op" -p flow-base --json | python3 -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'linux {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
+            done
+          done
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"
 
   linux-gui:
     name: Linux GUI (xqua check GTK/WebKit crates)
@@ -85,7 +100,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Fetch and check Linux GUI crates
         run: |
           xqua fetch --json
@@ -100,12 +115,27 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Validate workspace, fetch, and check
         run: |
           xqua task ls --json
           xqua fetch --json
           xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app --json
+      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
+        run: |
+          set -euo pipefail
+          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"
+          xqua fetch --json >/dev/null
+          for phase in cold warm; do
+            for op in check build test; do
+              t0=$(python3 -c 'import time; print(time.monotonic())')
+              xqua "$op" -p flow-base --json | python3 -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'macos {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
+            done
+          done
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"
       - name: Apple public API self-test
         run: python3 scripts/check-apple-public-api.py --self-test
 
@@ -118,7 +148,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Exclude xqua home from Windows Defender
         shell: pwsh
         run: |
@@ -135,3 +165,19 @@ jobs:
           xqua task ls --json
           xqua fetch --json
           xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json
+      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"
+          xqua fetch --json >/dev/null
+          for phase in cold warm; do
+            for op in check build test; do
+              t0=$(python -c 'import time; print(time.monotonic())')
+              xqua "$op" -p flow-base --json | python -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'windows {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
+            done
+          done
+          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
+          rm -rf "$XQUA_HOME"

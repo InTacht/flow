@@ -75,7 +75,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Exclude xqua home from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
@@ -131,24 +131,23 @@ jobs:
             xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json >> "$manifest"
           done
           xqua build --release -p flow-tui-host --target "${{ matrix.triple }}" --json >> "$manifest"
-          # ceiling: flow-platform-web is cdylib+rlib with the release profile's fat LTO, which native xqua refuses. revisit: a web profile without fat LTO, or native mixed fat LTO.
+          # Native xqua 0.10.0 supports target-scoped rustflags and mixed cdylib+rlib with fat LTO.
           if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
             rustup target add wasm32-unknown-unknown \
               aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
             mkdir -p dist/web-stage
-            xqua build --via cargo --profile web -p flow-platform-web \
+            xqua build --profile web -p flow-platform-web \
               --no-default-features --features browser,linkable \
               --target wasm32-unknown-unknown
             wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
             test -n "$wasm"
             cp "$wasm" dist/web-stage/flow-browser.wasm
-            xqua build --via cargo --profile web -p flow-platform-web \
+            xqua build --profile web -p flow-platform-web \
               --no-default-features --features dev \
               --target wasm32-unknown-unknown
             wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
             test -n "$wasm"
             cp "$wasm" dist/web-stage/flow-dev.wasm
-            # ceiling: classes.dex and the NDK link are xtask's cargo bridge. revisit: xqua android build kind.
             xqua build -p xtask
             # Re-assert SDK layout after the long native/wasm compile window.
             test -n "${ANDROID_HOME:-}"
@@ -156,8 +155,8 @@ jobs:
               || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
             test -d "$ANDROID_HOME/build-tools/35.0.0"
             ls -la "$ANDROID_HOME/build-tools"
-            # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths, so
-            # $HOME/.flow-android-sdk is invisible to xtask. revisit: scoped SDK allowlist.
+            # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths (both
+            # $HOME/.flow-android-sdk and nested xqua ~/.xqua). revisit: scoped allowlist / Wave 3 native task kinds.
             xqua exec --sandbox off -p xtask --bin xtask -- android --release
             xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
           fi
@@ -284,7 +283,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.8.0"
+          version: "0.10.1"
       - name: Fetch dependencies
         shell: bash
         run: xqua fetch --json
@@ -292,12 +291,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # ceiling: Apple SDK linkers stay on --via cargo. revisit: native xqua Apple cross linkers.
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
-          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
-          xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
-          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
-          xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-macabi
+          xqua build --release -p flow-ios-app --target aarch64-apple-ios
+          xqua build --release -p flow-ios-app --target aarch64-apple-ios-sim
+          xqua build --release -p flow-ios-host --target aarch64-apple-ios-sim
+          xqua build --release -p flow-ios-host --target aarch64-apple-ios-macabi
       - name: Package iOS component archive
         shell: bash
         run: |

@@ -473,7 +473,7 @@ pub(crate) fn web(kind: WebKind, build: bool) -> anyhow::Result<Option<WebRuntim
         .join("web");
     let features = kind.features();
     if build {
-        let mut command = crate::toolchain::cargo_fallback_command();
+        let mut command = crate::toolchain::xqua_or_cargo_command();
         command
             .args(["build", "--profile", "web", "-p", "flow-platform-web"])
             .args(features)

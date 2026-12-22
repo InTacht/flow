@@ -126,7 +126,7 @@ impl Sdk {
             let include = include.display().to_string().replace('\\', "/");
             extra.push_str(&format!(" -idirafter \"{include}\""));
         }
-        let mut cmd = crate::toolchain::cargo_fallback_command();
+        let mut cmd = crate::toolchain::xqua_or_cargo_command();
         cmd.env(format!("CC_{env_triple}"), &clang)
             .env(format!("AR_{env_triple}"), bin.join("llvm-ar"))
             .env(
