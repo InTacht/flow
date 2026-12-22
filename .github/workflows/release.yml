@@ -80,42 +80,31 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $xquaHome = Join-Path $env:USERPROFILE '.xqua'
+          $xquaHome = Join-Path $env:RUNNER_WORKSPACE '.xqua-ci-release'
           New-Item -ItemType Directory -Force -Path $xquaHome | Out-Null
           try {
             Add-MpPreference -ExclusionPath $xquaHome -ErrorAction Stop
           } catch {
             Write-Host "Defender exclusion skipped: $($_.Exception.Message)"
           }
-      - name: Install web and Android SDK tools
-        if: matrix.host == 'linux-x86_64'
+      - name: Restore xqua home cache
+        id: xqua-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: xqua-release-v1-${{ matrix.host }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-release-v1-${{ matrix.host }}-
+      - name: Select the release xqua home
+        shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
-          # Keep the SDK outside the worktree (xqua walks the workspace) and
-          # outside RUNNER_TEMP (it can vanish during the long compile window).
-          sdk_root="${HOME}/.flow-android-sdk"
-          mkdir -p "$sdk_root/cmdline-tools"
-          curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
-            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          rm -rf "${RUNNER_TEMP}/cmdtools"
-          unzip -q "${RUNNER_TEMP}/cmdtools.zip" -d "${RUNNER_TEMP}/cmdtools"
-          rm -rf "$sdk_root/cmdline-tools/latest"
-          mv "${RUNNER_TEMP}/cmdtools/cmdline-tools" "$sdk_root/cmdline-tools/latest"
-          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
-          set +o pipefail
-          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null || true
-          set -o pipefail
-          "$sdkmanager" --sdk_root="$sdk_root" \
-            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
-          test -d "$sdk_root/build-tools/35.0.0"
-          test -d "$sdk_root/ndk/27.2.12479018"
-          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$sdk_root/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
-          echo "AR_wasm32_unknown_unknown=llvm-ar" >> "$GITHUB_ENV"
+          home="$RUNNER_WORKSPACE/.xqua-ci-release"
+          mkdir -p "$home"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            home="$(cygpath -w "$home")"
+          fi
+          echo "XQUA_HOME=$home" >> "$GITHUB_ENV"
       - name: Fetch dependencies
         shell: bash
         run: xqua fetch --json
@@ -131,35 +120,6 @@ jobs:
             xqua build --release -p "$pkg" --target "${{ matrix.triple }}" --json >> "$manifest"
           done
           xqua build --release -p flow-tui-host --target "${{ matrix.triple }}" --json >> "$manifest"
-          # Native xqua 0.10.0 supports target-scoped rustflags and mixed cdylib+rlib with fat LTO.
-          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
-            rustup target add wasm32-unknown-unknown \
-              aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-            mkdir -p dist/web-stage
-            xqua build --profile web -p flow-platform-web \
-              --no-default-features --features browser,linkable \
-              --target wasm32-unknown-unknown
-            wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
-            test -n "$wasm"
-            cp "$wasm" dist/web-stage/flow-browser.wasm
-            xqua build --profile web -p flow-platform-web \
-              --no-default-features --features dev \
-              --target wasm32-unknown-unknown
-            wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
-            test -n "$wasm"
-            cp "$wasm" dist/web-stage/flow-dev.wasm
-            xqua build -p xtask
-            # Re-assert SDK layout after the long native/wasm compile window.
-            test -n "${ANDROID_HOME:-}"
-            test -d "$ANDROID_HOME/build-tools/35.0.0" \
-              || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
-            test -d "$ANDROID_HOME/build-tools/35.0.0"
-            ls -la "$ANDROID_HOME/build-tools"
-            # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths (both
-            # $HOME/.flow-android-sdk and nested xqua ~/.xqua). revisit: scoped allowlist / Wave 3 native task kinds.
-            xqua exec --sandbox off -p xtask --bin xtask -- android --release
-            xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
-          fi
       - name: Package the distribution archive
         shell: bash
         run: |
@@ -213,24 +173,6 @@ jobs:
           os.makedirs(tui_dir, exist_ok=True)
           shutil.copy2(tui, os.path.join(tui_dir, "flow-tui-host" + ext))
           PY
-          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
-            web="$stage/runtime/web"
-            mkdir -p "$web/browser"
-            cp dist/web-stage/flow-browser.wasm dist/web-stage/flow-dev.wasm "$web/"
-            cp crates/flow-platform-web/web/flow.js "$web/flow.js"
-            find crates/flow-platform-web/web/browser -type f \( -name '*.js' -o -name '*.txt' \) -exec cp {} "$web/browser/" \;
-            syntaxes=$(xqua metadata --format-version 1 | "$py" -c 'import json,pathlib,sys; pkgs=json.load(sys.stdin)["packages"]; hits=[p for p in pkgs if p.get("name")=="two-face"]; assert len(hits)==1, hits; print(pathlib.Path(hits[0]["manifest_path"]).parent.joinpath("generated","syntaxes-fancy-newlines.bin"))')
-            cp "$syntaxes" "$web/flow-syntaxes.bin"
-            for variant in release dev; do
-              src="target/android/release"
-              if [ "$variant" = "dev" ]; then src="target/android/release-dev"; fi
-              dest="$stage/runtime/android/$variant"
-              mkdir -p "$dest"
-              cp "$src/classes.dex" "$dest/classes.dex"
-              cp -a "$src/lib" "$dest/lib"
-              cp -a "$src/symbols" "$dest/symbols"
-            done
-          fi
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           full=$(git rev-parse HEAD)
           commit=${full:0:7}
@@ -238,10 +180,6 @@ jobs:
             [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
             *) echo "FLOW_GIT_SHA must be seven hex digits, got $commit" >&2; exit 1 ;;
           esac
-          require=tui
-          if [ "${{ matrix.host }}" = "linux-x86_64" ]; then
-            require=tui,web,android,android-symbols
-          fi
           xqua build -p xtask
           xqua exec -p xtask --bin xtask -- component-pack \
             --dist "$stage" \
@@ -249,7 +187,7 @@ jobs:
             --host "${{ matrix.host }}" \
             --version "$version" \
             --commit "$commit" \
-            --require "$require"
+            --require tui
           archive="dist/flow-${{ matrix.host }}.${{ matrix.archive_ext }}"
           if [ "${{ matrix.archive_ext }}" = "zip" ]; then
             (cd "dist/stage-${{ matrix.host }}" && 7z a -tzip "../../$archive" flow)
@@ -270,6 +208,169 @@ jobs:
           name: flow-${{ matrix.host }}
           path: dist/upload-${{ matrix.host }}/ # directory contents, artifact root
           if-no-files-found: error
+      # A cache saved by a tag run is invisible to later tags, so only dispatched
+      # runs save. A dry run on main seeds the cache that tag runs restore.
+      - name: Prune transient xqua state before cache save
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci-release/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci-release/$sub"
+          done
+          du -sh "$RUNNER_WORKSPACE/.xqua-ci-release"
+      - name: Save xqua home cache
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: ${{ steps.xqua-cache.outputs.cache-primary-key }}
+
+  build-web-android:
+    name: Build web and Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup xqua
+        uses: InTacht/xqua@v0
+        with:
+          version: "0.10.1"
+      - name: Install web and Android SDK tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
+          # Keep the SDK outside the worktree (xqua walks the workspace) and
+          # outside RUNNER_TEMP (it can vanish during the long compile window).
+          sdk_root="${HOME}/.flow-android-sdk"
+          mkdir -p "$sdk_root/cmdline-tools"
+          curl -fsSL -o "${RUNNER_TEMP}/cmdtools.zip" \
+            https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          rm -rf "${RUNNER_TEMP}/cmdtools"
+          unzip -q "${RUNNER_TEMP}/cmdtools.zip" -d "${RUNNER_TEMP}/cmdtools"
+          rm -rf "$sdk_root/cmdline-tools/latest"
+          mv "${RUNNER_TEMP}/cmdtools/cmdline-tools" "$sdk_root/cmdline-tools/latest"
+          sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null || true
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$sdk_root" \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          test -d "$sdk_root/build-tools/35.0.0"
+          test -d "$sdk_root/ndk/27.2.12479018"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk_root/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=llvm-ar" >> "$GITHUB_ENV"
+      - name: Restore xqua home cache
+        id: xqua-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: xqua-release-v1-web-android-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-release-v1-web-android-
+      - name: Select the release xqua home
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_WORKSPACE/.xqua-ci-release"
+          echo "XQUA_HOME=$RUNNER_WORKSPACE/.xqua-ci-release" >> "$GITHUB_ENV"
+      - name: Fetch dependencies
+        run: xqua fetch --json
+      - name: Build web and Android runtimes
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown \
+            aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          mkdir -p dist/web-stage
+          xqua build --profile web -p flow-platform-web \
+            --no-default-features --features browser,linkable \
+            --target wasm32-unknown-unknown
+          wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
+          test -n "$wasm"
+          cp "$wasm" dist/web-stage/flow-browser.wasm
+          xqua build --profile web -p flow-platform-web \
+            --no-default-features --features dev \
+            --target wasm32-unknown-unknown
+          wasm=$(find target -path '*wasm32-unknown-unknown*/web/flow_platform_web.wasm' -printf '%T@ %p\n' | sort -nr | awk 'NR==1 { print $2 }')
+          test -n "$wasm"
+          cp "$wasm" dist/web-stage/flow-dev.wasm
+          xqua build -p xtask
+          # Re-assert SDK layout after the long native/wasm compile window.
+          test -n "${ANDROID_HOME:-}"
+          test -d "$ANDROID_HOME/build-tools/35.0.0" \
+            || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "build-tools;35.0.0"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
+          ls -la "$ANDROID_HOME/build-tools"
+          # ceiling: default xqua exec sandbox keeps $HOME outside rw_paths (both
+          # $HOME/.flow-android-sdk and nested xqua ~/.xqua). revisit: scoped allowlist / Wave 3 native task kinds.
+          xqua exec --sandbox off -p xtask --bin xtask -- android --release
+          xqua exec --sandbox off -p xtask --bin xtask -- android --release --dev
+      - name: Package the web and Android component archives
+        run: |
+          set -euo pipefail
+          stage="dist/stage-web-android/flow"
+          rm -rf dist/stage-web-android dist/upload-web-android
+          web="$stage/runtime/web"
+          mkdir -p "$web/browser"
+          cp dist/web-stage/flow-browser.wasm dist/web-stage/flow-dev.wasm "$web/"
+          cp crates/flow-platform-web/web/flow.js "$web/flow.js"
+          find crates/flow-platform-web/web/browser -type f \( -name '*.js' -o -name '*.txt' \) -exec cp {} "$web/browser/" \;
+          syntaxes=$(xqua metadata --format-version 1 | python3 -c 'import json,pathlib,sys; pkgs=json.load(sys.stdin)["packages"]; hits=[p for p in pkgs if p.get("name")=="two-face"]; assert len(hits)==1, hits; print(pathlib.Path(hits[0]["manifest_path"]).parent.joinpath("generated","syntaxes-fancy-newlines.bin"))')
+          cp "$syntaxes" "$web/flow-syntaxes.bin"
+          for variant in release dev; do
+            src="target/android/release"
+            if [ "$variant" = "dev" ]; then src="target/android/release-dev"; fi
+            dest="$stage/runtime/android/$variant"
+            mkdir -p "$dest"
+            cp "$src/classes.dex" "$dest/classes.dex"
+            cp -a "$src/lib" "$dest/lib"
+            cp -a "$src/symbols" "$dest/symbols"
+          done
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          full=$(git rev-parse HEAD)
+          commit=${full:0:7}
+          case "$commit" in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+            *) echo "FLOW_GIT_SHA must be seven hex digits, got $commit" >&2; exit 1 ;;
+          esac
+          xqua build -p xtask
+          xqua exec -p xtask --bin xtask -- component-pack \
+            --dist "$stage" \
+            --out "dist/upload-web-android" \
+            --host linux-x86_64 \
+            --version "$version" \
+            --commit "$commit" \
+            --require web,android,android-symbols
+      - name: Upload the web and Android component archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flow-web-android
+          path: dist/upload-web-android/
+          if-no-files-found: error
+      # A cache saved by a tag run is invisible to later tags, so only dispatched
+      # runs save. A dry run on main seeds the cache that tag runs restore.
+      - name: Prune transient xqua state before cache save
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci-release/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci-release/$sub"
+          done
+          du -sh "$RUNNER_WORKSPACE/.xqua-ci-release"
+      - name: Save xqua home cache
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: ${{ steps.xqua-cache.outputs.cache-primary-key }}
 
   build-ios:
     name: Build ios (macos-arm64)
@@ -284,6 +385,20 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: "0.10.1"
+      - name: Restore xqua home cache
+        id: xqua-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: xqua-release-v1-ios-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-release-v1-ios-
+      - name: Select the release xqua home
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_WORKSPACE/.xqua-ci-release"
+          echo "XQUA_HOME=$RUNNER_WORKSPACE/.xqua-ci-release" >> "$GITHUB_ENV"
       - name: Fetch dependencies
         shell: bash
         run: xqua fetch --json
@@ -332,10 +447,27 @@ jobs:
           name: flow-ios-macos-arm64
           path: dist/upload-ios/
           if-no-files-found: error
+      # A cache saved by a tag run is invisible to later tags, so only dispatched
+      # runs save. A dry run on main seeds the cache that tag runs restore.
+      - name: Prune transient xqua state before cache save
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci-release/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci-release/$sub"
+          done
+          du -sh "$RUNNER_WORKSPACE/.xqua-ci-release"
+      - name: Save xqua home cache
+        if: github.event_name == 'workflow_dispatch' && steps.xqua-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci-release
+          key: ${{ steps.xqua-cache.outputs.cache-primary-key }}
 
   release:
     name: Publish the GitHub Release
-    needs: [build, build-ios]
+    needs: [build, build-web-android, build-ios]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
