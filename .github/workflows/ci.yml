@@ -4,6 +4,16 @@ on:
   pull_request:
   push:
     branches: [main]
+    paths-ignore:
+      - 'website/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'AGENTS.md'
+      - 'CONTRIBUTING.md'
+      - 'SECURITY.md'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
 
 permissions:
   contents: read
@@ -18,28 +28,107 @@ env:
   RUST_NIGHTLY: "nightly-2026-11-29"
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      examples: ${{ steps.filter.outputs.examples }}
+    steps:
+      - name: Classify changes
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            {
+              echo "rust=true"
+              echo "examples=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$GH_REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' \
+            | python3 -c '
+          import os, re, sys
+          files = [line.strip() for line in sys.stdin if line.strip()]
+          doc_only = re.compile(r"^(website/|docs/|README\.md$|CHANGELOG\.md$|AGENTS\.md$|CONTRIBUTING\.md$|SECURITY\.md$|LICENSE$|THIRD_PARTY_NOTICES\.md$)")
+          non_rust = re.compile(r"^(website/|docs/|examples/|packages/ui/|README\.md$|CHANGELOG\.md$|AGENTS\.md$|CONTRIBUTING\.md$|SECURITY\.md$|LICENSE$|THIRD_PARTY_NOTICES\.md$)")
+          examples_path = re.compile(r"^(examples/|packages/ui/)")
+          needs_rust = (not files) or any(not non_rust.match(f) for f in files)
+          needs_examples = needs_rust or any(examples_path.match(f) for f in files)
+          print(f"Changed files ({len(files)}): rust={needs_rust} examples={needs_examples}", file=sys.stderr)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("rust=" + ("true" if needs_rust else "false") + "\n")
+              out.write("examples=" + ("true" if needs_examples else "false") + "\n")
+          '
+
   linux:
     name: Linux (xqua fmt, lint, test, starter)
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Docs-only fast path
+        if: needs.changes.outputs.rust != 'true' && needs.changes.outputs.examples != 'true'
+        run: |
+          set -euo pipefail
+          echo "Docs/website-only PR: skipping Rust and example gates."
+          python3 - <<'PY'
+          from pathlib import Path
+          targets = [Path("README.md"), Path("CHANGELOG.md"), Path("AGENTS.md"), Path("CONTRIBUTING.md")]
+          targets.extend(sorted(Path("docs").rglob("*.md")))
+          for p in targets:
+              if p.exists():
+                  assert "\u2014" not in p.read_text(encoding="utf-8"), f"em dash found in {p}"
+          print("Docs em-dash check passed across", len(targets), "files")
+          PY
+          sh website/build.sh
       - name: Setup xqua
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
         uses: InTacht/xqua@v0
         with:
           version: "0.10.1"
+      - name: Install Linux GTK and WebKitGTK dev libraries
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libwebkitgtk-6.0-dev
       - name: Install clippy and pinned nightly rustfmt
+        if: needs.changes.outputs.rust == 'true'
         run: |
           rustup component add clippy
           rustup toolchain install "$RUST_NIGHTLY" --profile minimal --component rustfmt
-      - name: Lock check, workspace manifest, and fetch
+      - name: Restore xqua home cache
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci
+          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Prepare isolated xqua home and fetch
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
         run: |
+          set -euo pipefail
+          export XQUA_HOME="$RUNNER_WORKSPACE/.xqua-ci"
+          echo "XQUA_HOME=$XQUA_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$XQUA_HOME"
           xqua lock --check --json
-          xqua task ls --json
+          xqua task ls --json >/dev/null
           xqua fetch --json
       - name: Format
+        if: needs.changes.outputs.rust == 'true'
         run: xqua fmt --toolchain "$RUST_NIGHTLY" --all --check --json
       - name: Lint
+        if: needs.changes.outputs.rust == 'true'
         run: >-
           xqua lint --workspace
           --exclude flow-ios-app --exclude flow-ios-host
@@ -50,7 +139,11 @@ jobs:
           --exclude flow-platform-ios --exclude flow-platform-linux
           --exclude flow-platform-macos --exclude flow-platform-web
           --exclude flow-platform-windows --read-patch require --json
+      - name: Check Linux GUI crates
+        if: needs.changes.outputs.rust == 'true'
+        run: xqua check -p flow-platform-linux -p flow-linux-host -p flow-linux-app --read-patch require --json
       - name: Test
+        if: needs.changes.outputs.rust == 'true'
         run: >-
           xqua test --workspace
           --exclude flow-ios-app --exclude flow-ios-host
@@ -61,53 +154,30 @@ jobs:
           --exclude flow-platform-ios --exclude flow-platform-linux
           --exclude flow-platform-macos --exclude flow-platform-web
           --exclude flow-platform-windows --read-patch require --json
-      - name: Starter, UI, and showcase check and headless test
-        run: |
-          xqua exec -p flow-command --bin flow -- test examples/play/tests/gallery-ui.test.tsx
-          # ceiling: `flow check` executes `tsc` from `~/.cache/flow/` (blocked by Landlock even with `--network`: os error 13). revisit: xqua native TS/JS or explicit rw/ro path grants.
-          xqua exec --sandbox off -p flow-command --bin flow -- check examples/starter
-          xqua exec -p flow-command --bin flow -- test examples/starter
-          xqua exec --sandbox off -p flow-command --bin flow -- check examples/play
-          xqua exec -p flow-command --bin flow -- test examples/play
-      - name: Website build task
-        run: xqua task run site-build --json
-      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
+      - name: Starter and showcase check and headless test
+        if: needs.changes.outputs.examples == 'true'
         run: |
           set -euo pipefail
-          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
-          xqua fetch --json >/dev/null
-          for phase in cold warm; do
-            for op in check build test; do
-              t0=$(python3 -c 'import time; print(time.monotonic())')
-              xqua "$op" -p flow-base --json | python3 -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'linux {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
-            done
+          xqua build -p flow-command --bin flow
+          ./target/debug/flow check examples/starter
+          ./target/debug/flow test examples/starter
+          ./target/debug/flow check examples/play
+          ./target/debug/flow test examples/play
+      - name: Website build task
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
+        run: xqua task run site-build --json
+      - name: Prune transient CI state before cache save
+        if: success() && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true')
+        run: |
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci/$sub"
           done
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
-
-  linux-gui:
-    name: Linux GUI (xqua check GTK/WebKit crates)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Linux GTK and WebKitGTK dev libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libwebkitgtk-6.0-dev
-      - name: Setup xqua
-        uses: InTacht/xqua@v0
-        with:
-          version: "0.10.1"
-      - name: Fetch and check Linux GUI crates
-        run: |
-          xqua fetch --json
-          xqua check -p flow-platform-linux -p flow-linux-host -p flow-linux-app --read-patch require --json
 
   macos:
     name: macOS (xqua check platform crates)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ${{ github.repository == 'InTacht/flow' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     steps:
       - name: Check out
@@ -116,31 +186,36 @@ jobs:
         uses: InTacht/xqua@v0
         with:
           version: "0.10.1"
+      - name: Restore xqua home cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci
+          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate workspace, fetch, and check
         run: |
-          xqua task ls --json
-          xqua fetch --json
-          xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app --json
-      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
-        run: |
           set -euo pipefail
-          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
-          xqua fetch --json >/dev/null
-          for phase in cold warm; do
-            for op in check build test; do
-              t0=$(python3 -c 'import time; print(time.monotonic())')
-              xqua "$op" -p flow-base --json | python3 -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'macos {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
-            done
-          done
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
+          export XQUA_HOME="$RUNNER_WORKSPACE/.xqua-ci"
+          echo "XQUA_HOME=$XQUA_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$XQUA_HOME"
+          xqua task ls --json >/dev/null
+          xqua fetch --json
+          xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app -p flow-command --json
       - name: Apple public API self-test
         run: python3 scripts/check-apple-public-api.py --self-test
+      - name: Prune transient CI state before cache save
+        if: success()
+        run: |
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci/$sub"
+          done
 
   windows:
     name: Windows (xqua check platform crates)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: windows-2022
     steps:
       - name: Check out
@@ -152,32 +227,36 @@ jobs:
       - name: Exclude xqua home from Windows Defender
         shell: pwsh
         run: |
-          $xquaHome = Join-Path $env:USERPROFILE '.xqua'
+          $xquaHome = "$env:RUNNER_WORKSPACE\.xqua-ci"
           New-Item -ItemType Directory -Force -Path $xquaHome | Out-Null
           try {
             Add-MpPreference -ExclusionPath $xquaHome -ErrorAction Stop
           } catch {
             Write-Host "Defender exclusion skipped: $($_.Exception.Message)"
           }
+      - name: Restore xqua home cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.workspace }}/.xqua-ci
+          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate workspace, fetch, and check
         shell: bash
         run: |
-          xqua task ls --json
+          set -euo pipefail
+          XQUA_HOME="$(cygpath -w "$RUNNER_WORKSPACE/.xqua-ci")"
+          export XQUA_HOME
+          echo "XQUA_HOME=$XQUA_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_WORKSPACE/.xqua-ci"
+          xqua task ls --json >/dev/null
           xqua fetch --json
-          xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app --json
-      - name: Measure xqua 0.10.1 cold vs warm (flow-base)
+          xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app -p flow-command --json
+      - name: Prune transient CI state before cache save
+        if: success()
         shell: bash
         run: |
-          set -euo pipefail
-          export XQUA_HOME="${{ runner.temp }}/xqua-bench"
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
-          xqua fetch --json >/dev/null
-          for phase in cold warm; do
-            for op in check build test; do
-              t0=$(python -c 'import time; print(time.monotonic())')
-              xqua "$op" -p flow-base --json | python -c "import json,sys,time; raw=sys.stdin.read(); t1=time.monotonic(); i=raw.rfind('{\"command\":'); d=json.loads(raw[i:]) if i!=-1 else {}; print(f'windows {sys.argv[1]} {sys.argv[2]}: {t1-float(sys.argv[3]):.2f}s ok={d.get(\"ok\")} executed={d.get(\"data\",{}).get(\"executed\")} fresh={d.get(\"data\",{}).get(\"fresh\")} cached={d.get(\"data\",{}).get(\"cached\")} cache_status={d.get(\"data\",{}).get(\"cache_status\")}')" "$phase" "$op" "$t0"
-            done
+          for sub in build/engine build/cargo build/actions build/scratch build/receipts state/trash run; do
+            chmod -R u+w "$RUNNER_WORKSPACE/.xqua-ci/$sub" 2>/dev/null || true
+            rm -rf "$RUNNER_WORKSPACE/.xqua-ci/$sub"
           done
-          chmod -R u+rwX "$XQUA_HOME" 2>/dev/null || true
-          rm -rf "$XQUA_HOME"
