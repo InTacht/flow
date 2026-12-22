@@ -246,8 +246,8 @@ jobs:
           sudo apt-get install -y clang llvm openjdk-17-jdk-headless unzip
           # Keep the SDK outside the worktree (xqua walks the workspace) and
           # outside RUNNER_TEMP (it can vanish during the long compile window).
-          # It has to be under /usr: the xqua build script sandbox runs compilers
-          # from there and denies the NDK's clang under $HOME.
+          # Not in a hidden home directory either: the xqua build script sandbox
+          # denies compilers under $HOME/.* (InTacht/xqua#161).
           sdk_root=/usr/local/lib/flow-android-sdk
           sudo install -d -o "$(id -u)" -g "$(id -g)" "$sdk_root"
           mkdir -p "$sdk_root/cmdline-tools"
@@ -412,7 +412,7 @@ jobs:
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
           # ceiling: native xqua 0.10.1 fails to link the iOS binaries: the bindings
           # QuickJS generates for iOS name its js_* symbols without the Mach-O
-          # underscore. revisit: rustfmt available to xqua build scripts.
+          # underscore. revisit: InTacht/xqua#163.
           xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios
           xqua build --via cargo --release -p flow-ios-app --target aarch64-apple-ios-sim
           xqua build --via cargo --release -p flow-ios-host --target aarch64-apple-ios-sim
