@@ -8,7 +8,7 @@ resolver = "3"
 members = ["flow-platform-gpui", "flow-gpui-host"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["InTacht Labs <https://intacht.com>"]
 license = "Apache-2.0"
@@ -28,15 +28,15 @@ private_interfaces = "deny"
 
 [workspace.dependencies]
 # flow's crates, from the main workspace.
-flow-kernel = { version = "0.1.0", path = "../flow-kernel" }
-flow-dev = { version = "0.1.0", path = "../flow-dev" }
-flow-testing = { version = "0.1.0", path = "../flow-testing", default-features = false }
-flow-engine = { version = "0.1.0", path = "../flow-engine", default-features = false }
-flow-base = { version = "0.1.0", path = "../flow-base", default-features = false }
+flow-kernel = { version = "0.3.0", path = "../flow-kernel" }
+flow-dev = { version = "0.3.0", path = "../flow-dev" }
+flow-testing = { version = "0.3.0", path = "../flow-testing", default-features = false }
+flow-engine = { version = "0.3.0", path = "../flow-engine", default-features = false }
+flow-base = { version = "0.3.0", path = "../flow-base", default-features = false }
 # The JSX compiler alone (tests compile their apps).
-flow-bundler = { version = "0.1.0", path = "../flow-bundler", default-features = false }
+flow-bundler = { version = "0.3.0", path = "../flow-bundler", default-features = false }
 # Shader views' renderer (wgpu, the version GPUI draws with).
-flow-platform-gpui = { version = "0.1.0", path = "flow-platform-gpui", default-features = false }
+flow-platform-gpui = { version = "0.3.0", path = "flow-platform-gpui", default-features = false }
 
 # The same versions as the main workspace's.
 anyhow = "1"

@@ -1,6 +1,5 @@
-# Workspace declaration for InTacht/flow on xqua 0.8.0 (schema 1).
+# Workspace declaration for InTacht/flow on xqua 0.10.1 (schema 1).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
-# ceiling: `xqua intel symbols` on 0.8.0 still exits 101. The JS syntax tokenizer panics because a byte index is not a char boundary (observed on a multibyte UTF-8 scalar in TypeScript). revisit: an xqua indexer fix.
 
 [workspace]
 schema = 1
@@ -31,6 +30,7 @@ high_risk = [
 
 [gates]
 required = ["fmt", "lint-linux", "test-linux", "play-tests"]
+test_cache = "verified_or_confined"
 
 [[gates.checks]]
 name = "fmt"
@@ -139,7 +139,7 @@ network = false
 name = "example-starter-check"
 description = "Typecheck examples/starter (also typechecks packages/ui/src)"
 depends_on = ["build-cli"]
-# ceiling: `xqua check --eco js` discovers nested `website/package-lock.json` and does not flip auto Rust checks (`xqua lock --check` still reads `Cargo.lock`; `xqua check --eco rust -p xtask` stays on the native engine). A clean tree exits 2 `toolchain.not_installed` until `xqua toolchain resolve --tsgo --fetch` writes a host pin. After that pin, the Cargo-root command exits 2 `conformance.external_path_dependency` (a tsconfig outside `website/` escapes that worktree) and a cwd inside `website/` exits 1 with no parsed diagnostics (no `tsconfig.json`). Do not add a root `[js]` table; that marks the workspace polyglot. `xqua toolchain resolve --tsgo` without `--fetch` returns `toolchain.not_installed` unless `tsgo` is on PATH, so a cold `flow check` still downloads `tsc` into `~/.cache/flow`. revisit: host-portable tsgo prefetch, and nested `--eco js` that ignores tsconfigs outside `website/`.
+# ceiling: `flow check` executes `tsc` from `~/.cache/flow/` (blocked by Landlock even with `--network`: Permission denied, os error 13) and may download `tsc` on a cold cache. revisit: xqua native TS/JS or explicit rw/ro path grants.
 argv = [
   "xqua",
   "exec",
@@ -181,7 +181,7 @@ network = false
 name = "example-play-check"
 description = "Typecheck examples/play showcase app"
 depends_on = ["example-starter-check"]
-# ceiling: same cold tsgo download as example-starter-check; flow check uses ~/.xqua/toolchains/js/tsgo when that tree already exists. revisit: prefetch tsgo in the task graph, then set network = false.
+# ceiling: same `~/.cache/flow/` `tsc` execution under Landlock as example-starter-check. revisit: xqua native TS/JS or explicit rw/ro path grants.
 argv = [
   "xqua",
   "exec",

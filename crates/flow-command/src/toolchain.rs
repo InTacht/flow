@@ -10,8 +10,8 @@
 //!    [`MIN_XQUA_VERSION`].
 //! 3. Otherwise Flow checks its managed binary under
 //!    `<FLOW_HOME>/toolchains/xqua/<PINNED_XQUA_VERSION>/xqua` (default
-//!    `~/.flow/toolchains/xqua/0.8.0/xqua` on Unix or
-//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.8.0\xqua.exe` on Windows) and, when
+//!    `~/.flow/toolchains/xqua/0.10.1/xqua` on Unix or
+//!    `%LOCALAPPDATA%\flow\toolchains\xqua\0.10.1\xqua.exe` on Windows) and, when
 //!    `auto_install` is requested and `FLOW_OFFLINE` is unset, lazily downloads
 //!    and SHA-256 verifies [`PINNED_XQUA_VERSION`] from GitHub Releases, sharing
 //!    the standard `~/.xqua` home cache.
@@ -34,8 +34,8 @@ use tar::Archive;
 use crate::{self_update, ui};
 
 const XQUA_REPO: &str = "InTacht/xqua";
-const PINNED_XQUA_VERSION: &str = "0.8.0";
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 8, 0);
+const PINNED_XQUA_VERSION: &str = "0.10.1";
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 10, 1);
 const MAX_XQUA_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SHA256SUMS_BYTES: u64 = 64 * 1024;
 
@@ -320,10 +320,10 @@ pub(crate) fn host_build_command(
     args: &[&str],
     triple: Option<&str>,
 ) -> (Command, bool) {
+    let needs_xwin = !cfg!(windows) && triple == Some("x86_64-pc-windows-msvc");
     let use_xqua = env::var_os("CARGO").is_none()
-        && triple.is_none()
+        && !needs_xwin
         && args.first() == Some(&"build")
-        && !args.contains(&"--profile")
         && root.join("crates/flow-ios-host/Cargo.toml").is_file();
 
     if use_xqua && let Some(xqua) = resolve_xqua(true) {
@@ -376,51 +376,21 @@ pub(crate) fn cargo_metadata_command() -> Command {
     Command::new(xqua_bin_name())
 }
 
-/// `xqua toolchain resolve --tsgo --json` pin for one tool.
-struct TsgoPin {
-    host: String,
-    version: String,
-    source: String,
-    binary_hash: String,
-}
-
-fn current_host_triple() -> Option<&'static str> {
-    match (env::consts::OS, env::consts::ARCH) {
-        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
-        ("linux", "aarch64") => Some("aarch64-unknown-linux-gnu"),
-        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
-        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
-        ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
-        ("windows", "aarch64") => Some("aarch64-pc-windows-msvc"),
-        _ => None,
+/// Returns `xqua` when available (or lazily installed), falling back to
+/// `cargo` when `FLOW_TOOLCHAIN=cargo`, `CARGO` is set, or `xqua` is
+/// unavailable.
+pub(crate) fn xqua_or_cargo_command() -> Command {
+    if env::var_os("CARGO").is_none()
+        && let Some(xqua) = resolve_xqua(true)
+    {
+        return Command::new(xqua);
     }
+    Command::new(cargo_bin())
 }
 
-fn xqua_home_dir() -> Option<PathBuf> {
-    if let Some(explicit) = env::var_os("XQUA_HOME").filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(explicit));
-    }
-    if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
-        return Some(PathBuf::from(home).join(".xqua"));
-    }
-    env::var_os("USERPROFILE")
-        .filter(|value| !value.is_empty())
-        .map(|profile| PathBuf::from(profile).join(".xqua"))
-}
-
-fn tsc_file_name() -> &'static str {
-    if cfg!(windows) { "tsc.exe" } else { "tsc" }
-}
-
-fn tsgo_file_name() -> &'static str {
-    if cfg!(windows) { "tsgo.exe" } else { "tsgo" }
-}
-
-/// Parses the `xqua toolchain resolve --tsgo --json` envelope.
-///
-/// Success is `{ "ok": true, "data": { "tools": [ { "tool": "tsgo", ... } ] } }`.
-/// `ok: false` (including `toolchain.not_installed`) yields `None`.
-fn parse_tsgo_resolve_json(text: &str) -> Option<TsgoPin> {
+/// Parses `"binary_path"` for `"tool": "tsgo"` from
+/// `xqua toolchain resolve --tsgo --json`.
+fn parse_tsgo_binary_path(text: &str) -> Option<PathBuf> {
     let value: serde_json::Value = serde_json::from_str(text.trim()).ok()?;
     if value.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
         return None;
@@ -429,133 +399,24 @@ fn parse_tsgo_resolve_json(text: &str) -> Option<TsgoPin> {
     let tool = tools
         .iter()
         .find(|item| item.get("tool").and_then(|name| name.as_str()) == Some("tsgo"))?;
-    let binary_hash = tool.get("binary_hash")?.as_str()?;
-    if binary_hash.len() < 16 || !binary_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return None;
-    }
-    Some(TsgoPin {
-        host: tool.get("host")?.as_str()?.to_string(),
-        version: tool.get("version")?.as_str()?.to_string(),
-        source: tool.get("source")?.as_str()?.to_string(),
-        binary_hash: binary_hash.to_string(),
-    })
+    let path = tool
+        .get("binary_path")
+        .and_then(|path| path.as_str())
+        .filter(|path| !path.is_empty())?;
+    Some(PathBuf::from(path))
 }
 
-fn tsgo_pin_dir(home: &Path, pin: &TsgoPin) -> PathBuf {
-    let hash16 = &pin.binary_hash[..16];
-    home.join("toolchains/js/tsgo")
-        .join(format!("{}-{}-{hash16}", pin.version, pin.host))
-}
-
-fn tsgo_binary_in(dir: &Path, source: &str) -> Option<PathBuf> {
-    let npm = dir.join("package").join("lib").join(tsc_file_name());
-    let staged = dir.join("bin").join(tsgo_file_name());
-    match source {
-        "npm" if npm.is_file() => Some(npm),
-        "path" if staged.is_file() => Some(staged),
-        "path" if npm.is_file() => Some(npm),
-        _ => None,
-    }
-}
-
-fn materialized_dir_for_host(name: &str, host: &str) -> bool {
-    let Some((head, hash)) = name.rsplit_once('-') else {
-        return false;
-    };
-    hash.len() == 16 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) && head.ends_with(host)
-}
-
-/// Newest `package/lib/tsc` (else `bin/tsgo`) already materialized for this host.
-///
-/// `xqua toolchain resolve --tsgo` without `--fetch` only looks on `PATH`. A
-/// prior `--fetch` still leaves the compiler under `toolchains/js/tsgo`.
-fn newest_materialized_tsgo(home: &Path) -> Option<PathBuf> {
-    let host = current_host_triple()?;
-    let root = home.join("toolchains/js/tsgo");
-    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
-    for entry in fs::read_dir(&root).ok()?.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !materialized_dir_for_host(name, host) {
-            continue;
-        }
-        let Some(binary) = tsgo_binary_in(&entry.path(), "path") else {
-            continue;
-        };
-        let mtime = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        if best.as_ref().is_none_or(|(when, _)| mtime >= *when) {
-            best = Some((mtime, binary));
-        }
-    }
-    best.map(|(_, binary)| binary)
-}
-
-/// Chooses an xqua-managed `tsc` from resolve JSON, else a materialized tree.
-fn select_managed_tsgo(resolve_stdout: &str, home: &Path) -> Option<PathBuf> {
-    if let Some(pin) = parse_tsgo_resolve_json(resolve_stdout)
-        && current_host_triple().is_some_and(|host| host == pin.host)
-        && let Some(binary) = tsgo_binary_in(&tsgo_pin_dir(home, &pin), &pin.source)
-    {
-        return Some(binary);
-    }
-    newest_materialized_tsgo(home)
-}
-
-fn tsgo_resolve_manifest() -> Option<PathBuf> {
-    let cache = crate::check::cache().ok()?;
-    let dir = cache.join("xqua-tsgo-pin");
-    fs::create_dir_all(&dir).ok()?;
-    let manifest = dir.join("Cargo.toml");
-    if !manifest.is_file() {
-        fs::write(
-            &manifest,
-            "[package]\nname = \"flow-tsgo-pin\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
-        )
-        .ok()?;
-    }
-    Some(manifest)
-}
-
-fn probe_tsgo_resolve_stdout() -> Option<String> {
+/// `tsc` / `tsgo` resolved via `xqua toolchain resolve --tsgo --json`.
+pub(crate) fn xqua_managed_tsgo() -> Option<PathBuf> {
     let xqua = resolve_xqua(false)?;
-    let manifest = tsgo_resolve_manifest()?;
     let output = Command::new(xqua)
-        .args([
-            "toolchain",
-            "resolve",
-            "--tsgo",
-            "--json",
-            "--manifest-path",
-        ])
-        .arg(&manifest)
+        .args(["toolchain", "resolve", "--tsgo", "--json"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    String::from_utf8(output.stdout).ok()
-}
-
-/// `tsc` from `xqua toolchain resolve --tsgo --json`, or from
-/// `~/.xqua/toolchains/js/tsgo` when resolve does not adopt `tsgo`.
-pub(crate) fn xqua_managed_tsgo() -> Option<PathBuf> {
-    let home = xqua_home_dir()?;
-    let stdout = probe_tsgo_resolve_stdout().unwrap_or_default();
-    select_managed_tsgo(&stdout, &home)
-}
-
-/// Fallback command seam for builds that require Cargo-specific overrides.
-///
-/// ceiling: native `xqua` still refuses mixed `cdylib+rlib` with fat LTO
-/// (`flow-platform-web`) and has no Android NDK or Apple SDK linker.
-/// `xqua build --via cargo` is the bridge. revisit: native mixed fat LTO
-/// and NDK/Apple linkers.
-pub(crate) fn cargo_fallback_command() -> Command {
-    Command::new(cargo_bin())
+    let stdout = String::from_utf8(output.stdout).ok()?;
+    parse_tsgo_binary_path(&stdout).filter(|path| path.is_file())
 }
 
 #[cfg(test)]
@@ -581,7 +442,10 @@ mod tests {
         assert!(!version_meets_minimum((0, 6, 1)));
         assert!(!version_meets_minimum((0, 6, 2)));
         assert!(!version_meets_minimum((0, 7, 0)));
-        assert!(version_meets_minimum((0, 8, 0)));
+        assert!(!version_meets_minimum((0, 8, 0)));
+        assert!(!version_meets_minimum((0, 9, 0)));
+        assert!(!version_meets_minimum((0, 10, 0)));
+        assert!(version_meets_minimum((0, 10, 1)));
         assert!(version_meets_minimum((1, 0, 0)));
     }
 
@@ -616,7 +480,7 @@ mod tests {
         );
         assert_eq!(
             custom,
-            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.8.0").join(xqua_bin_name()))
+            Some(PathBuf::from("/tmp/custom-flow/toolchains/xqua/0.10.1").join(xqua_bin_name()))
         );
 
         let fallback = managed_xqua_path_with(
@@ -635,7 +499,7 @@ mod tests {
                 expected_root
                     .join("toolchains")
                     .join("xqua")
-                    .join("0.8.0")
+                    .join("0.10.1")
                     .join(xqua_bin_name())
             )
         );
@@ -676,93 +540,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn write_file(path: &Path, bytes: &[u8]) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, bytes).unwrap();
-    }
-
-    fn resolve_envelope(source: &str, host: &str, version: &str, hash: &str) -> String {
-        format!(
-            r#"{{"v":1,"ok":true,"command":"toolchain.resolve","data":{{"fetched":false,"tools":[{{"tool":"tsgo","host":"{host}","version":"{version}","source":"{source}","binary_hash":"{hash}","npm_package":null,"integrity":null,"registry":null}}]}}}}"#
-        )
-    }
-
     #[test]
-    fn parses_tsgo_resolve_json_and_prefers_that_binary() {
-        let host = current_host_triple().expect("host triple");
-        let hash = "9f82477825dc99043a6e1ee91d992d1f70553bfb04df9f598e17c5778825da23";
-        let home = env::temp_dir().join(format!("flow-tsgo-pin-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        let pin = parse_tsgo_resolve_json(&resolve_envelope("npm", host, "7.0.2", hash)).unwrap();
-        let binary = tsgo_pin_dir(&home, &pin)
-            .join("package")
-            .join("lib")
-            .join(tsc_file_name());
-        write_file(&binary, b"tsc");
-        let other = home
-            .join("toolchains/js/tsgo")
-            .join(format!("7.0.1-{host}-aaaaaaaaaaaaaaaa"))
-            .join("package/lib")
-            .join(tsc_file_name());
-        write_file(&other, b"old");
-        let selected = select_managed_tsgo(&resolve_envelope("npm", host, "7.0.2", hash), &home);
-        assert_eq!(selected.as_deref(), Some(binary.as_path()));
-        let _ = fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn missing_tsgo_resolve_falls_back_to_materialized_then_none() {
-        let host = current_host_triple().expect("host triple");
-        let missing = r#"{"v":1,"ok":false,"command":"toolchain.resolve","error":{"code":"toolchain.not_installed","message":"tsgo was not found on PATH","detail":{}}}"#;
-        assert!(parse_tsgo_resolve_json(missing).is_none());
-        let home = env::temp_dir().join(format!("flow-tsgo-fallback-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        assert!(select_managed_tsgo(missing, &home).is_none());
-
-        let binary = home
-            .join("toolchains/js/tsgo")
-            .join(format!("7.0.2-{host}-9f82477825dc9904"))
-            .join("package/lib")
-            .join(tsc_file_name());
-        write_file(&binary, b"tsc");
-        let foreign = home
-            .join("toolchains/js/tsgo")
-            .join("7.0.2-aarch64-apple-darwin-bbbbbbbbbbbbbbbb")
-            .join("package/lib")
-            .join(tsc_file_name());
-        write_file(&foreign, b"other");
+    fn parses_tsgo_binary_path_from_resolve_json() {
+        let valid = r#"{"v":1,"ok":true,"command":"toolchain.resolve","data":{"tools":[{"tool":"tsgo","binary_path":"/opt/xqua/tsc"}]}}"#;
         assert_eq!(
-            select_managed_tsgo(missing, &home).as_deref(),
-            Some(binary.as_path())
+            parse_tsgo_binary_path(valid),
+            Some(PathBuf::from("/opt/xqua/tsc"))
         );
 
-        let hash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-        let foreign_json = resolve_envelope("npm", "aarch64-apple-darwin", "7.0.9", hash);
-        assert!(parse_tsgo_resolve_json(&foreign_json).is_some());
-        assert_eq!(
-            select_managed_tsgo(&foreign_json, &home).as_deref(),
-            Some(binary.as_path())
-        );
-        let _ = fs::remove_dir_all(&home);
-    }
+        let missing_path = r#"{"v":1,"ok":true,"command":"toolchain.resolve","data":{"tools":[{"tool":"tsgo","version":"7.0.2"}]}}"#;
+        assert_eq!(parse_tsgo_binary_path(missing_path), None);
 
-    #[test]
-    fn path_sourced_tsgo_prefers_the_staged_binary() {
-        let host = current_host_triple().expect("host triple");
-        let hash = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
-        let home = env::temp_dir().join(format!("flow-tsgo-path-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&home);
-        let pin = parse_tsgo_resolve_json(&resolve_envelope("path", host, "7.0.2", hash)).unwrap();
-        let staged = tsgo_pin_dir(&home, &pin).join("bin").join(tsgo_file_name());
-        let npm = tsgo_pin_dir(&home, &pin)
-            .join("package/lib")
-            .join(tsc_file_name());
-        write_file(&staged, b"tsgo");
-        write_file(&npm, b"tsc");
-        assert_eq!(
-            select_managed_tsgo(&resolve_envelope("path", host, "7.0.2", hash), &home).as_deref(),
-            Some(staged.as_path())
-        );
-        let _ = fs::remove_dir_all(&home);
+        let err = r#"{"v":1,"ok":false,"command":"toolchain.resolve","error":{"code":"toolchain.not_installed"}}"#;
+        assert_eq!(parse_tsgo_binary_path(err), None);
     }
 }

@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 8, 0);
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 10, 1);
 
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(|token| {
@@ -31,7 +31,7 @@ fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// Whether `xqua` (`>= 0.8.0`) is installed on `PATH` and not overridden by
+/// Whether `xqua` (`>= 0.10.1`) is installed on `PATH` and not overridden by
 /// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
@@ -66,17 +66,24 @@ pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
     unlocked(subcommand)
 }
 
-/// `cargo <subcommand> --locked`: what the tasks build (the distribution,
-/// the Android, iOS and web runtimes), so that it is made from the
-/// versions the lock files record or not at all. `--locked` follows the
-/// subcommand, which every cargo command takes it after (`metadata`,
-/// `rustc` and `clippy` too), before any `--` that hands the rest on.
-///
-/// ceiling: `dist.rs`, `web.rs`, `compat.rs`, `android.rs`, and `ios.rs` keep
-/// this Cargo fallback seam. Native `xqua` still refuses mixed `cdylib+rlib`
-/// with fat LTO and has no Android NDK or Apple SDK linker (`xqua build --via cargo`
-/// on the release workflow). revisit: native mixed fat LTO and those linkers.
+/// Runs `xqua <subcommand>` when `xqua` (`>= 0.10.1`) is available on `PATH`,
+/// falling back to `cargo <subcommand> --locked`.
 pub(crate) fn command(subcommand: &str) -> Command {
+    if xqua_available() {
+        let mut cmd = Command::new("xqua");
+        cmd.arg(subcommand);
+        return cmd;
+    }
+    cargo_locked(subcommand)
+}
+
+/// `cargo <subcommand> --locked` for workspaces that `xqua` cannot yet check
+/// or build natively.
+///
+/// ceiling: `xqua` 0.10.1 hits `engine.hash: Is a directory (os error 21)`
+/// while checking `crates/gpui/Cargo.toml`.
+/// revisit: `xqua` hasher fix for directory inputs.
+pub(crate) fn cargo_locked(subcommand: &str) -> Command {
     let mut cmd = unlocked(subcommand);
     cmd.arg("--locked");
     cmd
@@ -97,12 +104,12 @@ pub(crate) fn unlocked(subcommand: &str) -> Command {
 
 #[cfg(test)]
 mod tests {
-    use super::{MIN_XQUA_VERSION, command, parse_xqua_version, unlocked};
+    use super::{MIN_XQUA_VERSION, cargo_locked, parse_xqua_version, unlocked};
 
     #[test]
     fn locked_follows_the_subcommand_before_any_double_dash() {
         for subcommand in ["build", "rustc", "clippy", "metadata"] {
-            let mut cmd = command(subcommand);
+            let mut cmd = cargo_locked(subcommand);
             cmd.args(["-p", "flow-command", "--", "-D", "warnings"]);
             let args: Vec<_> = cmd.get_args().collect();
             assert_eq!(
@@ -128,8 +135,11 @@ mod tests {
         assert!(parse_xqua_version("xqua 0.6.0").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.6.2").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.7.0").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.8.0").unwrap() >= MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua v0.8.0-dev").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.8.0").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.9.0").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.10.0").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.10.1").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua v0.10.1-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 
     #[test]
