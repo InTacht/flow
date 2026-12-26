@@ -35,8 +35,7 @@ test_cache = "verified_or_confined"
 [[gates.checks]]
 name = "fmt"
 argv = ["xqua", "fmt", "--toolchain", "nightly-2026-11-29", "--all", "--check"]
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[gates.checks]]
