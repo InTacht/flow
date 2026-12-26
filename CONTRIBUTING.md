@@ -297,7 +297,7 @@ xqua check -p flow-platform-macos -p flow-macos-host -p flow-macos-app      # on
 xqua check -p flow-platform-windows -p flow-windows-host -p flow-windows-app # on Windows
 ```
 
-Cross-target checks on `xqua` `v0.10.1`:
+Cross-target checks on `xqua` `v0.11.0`:
 
 ```sh
 xqua lint -p flow-platform-ios -p flow-ios-host -p flow-ios-app --target aarch64-apple-ios-macabi --features flow-platform-ios/embed,flow-platform-ios/dev

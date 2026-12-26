@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 10, 1);
+const MIN_XQUA_VERSION: (u64, u64, u64) = (0, 11, 0);
 
 fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     stdout.split_whitespace().find_map(|token| {
@@ -31,7 +31,7 @@ fn parse_xqua_version(stdout: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// Whether `xqua` (`>= 0.10.1`) is installed on `PATH` and not overridden by
+/// Whether `xqua` (`>= 0.11.0`) is installed on `PATH` and not overridden by
 /// `CARGO` or `FLOW_TOOLCHAIN=cargo`.
 pub(crate) fn xqua_available() -> bool {
     if env::var_os("CARGO").is_some()
@@ -66,7 +66,7 @@ pub(crate) fn xqua_or_cargo(subcommand: &str) -> Command {
     unlocked(subcommand)
 }
 
-/// Runs `xqua <subcommand>` when `xqua` (`>= 0.10.1`) is available on `PATH`,
+/// Runs `xqua <subcommand>` when `xqua` (`>= 0.11.0`) is available on `PATH`,
 /// falling back to `cargo <subcommand> --locked`.
 pub(crate) fn command(subcommand: &str) -> Command {
     if xqua_available() {
@@ -138,8 +138,9 @@ mod tests {
         assert!(parse_xqua_version("xqua 0.8.0").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.9.0").unwrap() < MIN_XQUA_VERSION);
         assert!(parse_xqua_version("xqua 0.10.0").unwrap() < MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua 0.10.1").unwrap() >= MIN_XQUA_VERSION);
-        assert!(parse_xqua_version("xqua v0.10.1-dev").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.10.3").unwrap() < MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua 0.11.0").unwrap() >= MIN_XQUA_VERSION);
+        assert!(parse_xqua_version("xqua v0.11.0-dev").unwrap() >= MIN_XQUA_VERSION);
     }
 
     #[test]

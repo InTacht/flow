@@ -75,7 +75,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Exclude xqua home from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
@@ -283,7 +283,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Fetch dependencies
         shell: bash
         run: xqua fetch --json
