@@ -135,7 +135,7 @@ network = false
 name = "example-starter-check"
 description = "Typecheck examples/starter (also typechecks packages/ui/src)"
 depends_on = ["build-cli"]
-# ceiling: `flow check` executes `tsc` from `~/.cache/flow/` (blocked by Landlock even with `--network`: Permission denied, os error 13) and may download `tsc` on a cold cache. revisit: xqua native TS/JS or explicit rw/ro path grants.
+# ceiling: `flow check` runs `tsc` from `~/.cache/flow/`, which the sandbox closes, and downloads it when it is missing; revisit: when `--rw-path ~/.cache/flow` is approved for this task.
 argv = [
   "xqua",
   "exec",
@@ -149,7 +149,6 @@ argv = [
 inputs = ["examples/starter/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
 sandbox = "off"
 network = true
 
@@ -176,7 +175,7 @@ network = false
 name = "example-play-check"
 description = "Typecheck examples/play showcase app"
 depends_on = ["example-starter-check"]
-# ceiling: same `~/.cache/flow/` `tsc` execution under Landlock as example-starter-check. revisit: xqua native TS/JS or explicit rw/ro path grants.
+# ceiling: needs `~/.cache/flow/` like example-starter-check; revisit: with it.
 argv = [
   "xqua",
   "exec",
@@ -190,7 +189,6 @@ argv = [
 inputs = ["examples/play/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
 sandbox = "off"
 network = true
 
@@ -239,7 +237,7 @@ argv = [
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+# ceiling: the sandbox gives tests no terminal, closes ~/.cargo/git, and without network closes local sockets, which some tests need; revisit: when it can allow these.
 sandbox = "off"
 network = false
 
