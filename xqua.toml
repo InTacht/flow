@@ -1,4 +1,4 @@
-# Workspace declaration for InTacht/flow on xqua 0.10.1 (schema 1).
+# Workspace declaration for InTacht/flow on xqua 0.11.0 (schema 1).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
 
 [workspace]

@@ -98,7 +98,7 @@ jobs:
         if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       # The key hashes the exact packages apt resolves, so a repository update
       # changes it and only the changed packages are downloaded again.
       - name: Resolve Linux GTK and WebKitGTK dev libraries
@@ -142,9 +142,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci
-          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
+            xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-
       - name: Prepare isolated xqua home and fetch
         if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.examples == 'true'
         run: |
@@ -216,14 +216,14 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Restore xqua home cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci
-          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
+            xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate workspace, fetch, and check
         run: |
           set -euo pipefail
@@ -254,7 +254,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Exclude xqua home from Windows Defender
         shell: pwsh
         run: |
@@ -269,9 +269,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci
-          key: xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-ci-v1-${{ runner.os }}-${{ runner.arch }}-
+            xqua-ci-v2-${{ runner.os }}-${{ runner.arch }}-
       - name: Validate workspace, fetch, and check
         shell: bash
         run: |
