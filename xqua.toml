@@ -171,8 +171,7 @@ argv = [
 inputs = ["examples/starter/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
