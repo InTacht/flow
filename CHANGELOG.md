@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- `flow doctor [ENTRY] [--target <target>] [--json]` checks `flow.json`, the build tools and the SDK of each target in under a second. It downloads and compiles nothing. A missing SDK of another platform is a warning, and an error only when `--target` names that platform. `flow mcp` has the same check as `dev_preflight` (#31).
+- `flow build` and `flow package` run this check first and stop with the missing tool and how to install it. `--no-preflight` skips it (#31).
+- `flow inspect tree` and `layout` name the source file, line and column of each view: `"source": {"file", "line", "col"}`. Only development and test bundles hold these; `--release` builds and packages do not (#32).
+- `flow inspect color --x <x> --y <y>` returns the color of one pixel, in a headless app or with `--attach`. `flow mcp` has it as `pick_color` (#33).
+- Test selectors also find buttons, inputs and other controls by their accessible name, after `testID`, `accessibilityLabel` and visible text (#33).
+- `flow dev --lan` serves devices on your network and protects the session with a new random token each time. The printed addresses contain it. `--lan-no-auth` turns the token off (#34).
+
 ### Changed
 
 - Building Flow from a checkout needs `xqua` 0.11.0 or newer; the managed `xqua` that `flow` installs when none is found is 0.11.0 too.

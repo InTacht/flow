@@ -71,6 +71,7 @@ Every command takes `[ENTRY]`: the app's directory (default `.`) or a TSX entry 
 flow run                          # this machine's backend: macos on macOS (AppKit)
 flow run --target ios             # ios, android, macos, linux, windows, gpui, tui, web
 flow dev --server-only            # TSX and mixed: serve hosts you start yourself
+flow dev --lan                    # devices on your network, protected by a token
 ```
 
 - **Port:** by default the app's last port, replacing its previous session (waiting up to ten seconds for cleanup), else the first free one from `8790`, so apps run side by side; `--server-only` defaults to `8790`. `--port` picks one and replaces the FLOW session on it; another program on it is an error naming the port. `--port 0` asks the OS. `flow run` listens on this machine only, with `--target ios`, `android` or `web` and in `flow dev` on the network too.
@@ -79,6 +80,7 @@ flow dev --server-only            # TSX and mixed: serve hosts you start yoursel
 - **TSX edits:** a patch of changed modules, about 120 ms. Edited components render again; the others keep their state. Top-level `signal(..)` and `createNavStack(..)` keep their values while the initializer is unchanged.
 - **Full reload instead:** first import of a new FLOW module, a `capabilities` change, a host on an older build, or a patch that cannot apply.
 - **`--release`:** minified, no hot updates. Hardening stays off for anything loaded from a dev server. On `flow run` and `flow test`, an app with Rust crates also builds its development hosts (and `flow test`'s headless runner and `cargo test`) in release mode (`--release`).
+- **`--lan`:** listens on the network and makes a new token for each session. Open the printed address, which contains it; requests without the token get `401`. `--lan-no-auth` turns the token off: anyone on the network can then read the app's code.
 - **Devices:** the server prints LAN URLs. A device needs the port reachable. Android uses `adb reverse`, which `flow run` sets up.
 
 **Reading the terminal:** `✓` done, `→` where to connect, `•` what a device did, `warn` and `error` problems, plain lines the app's own output.
@@ -122,6 +124,7 @@ flow inspect examples/starter clock --action advance --ms 500
 flow inspect examples/starter prefer --scheme dark --viewport 390x844
 flow inspect examples/starter logs
 flow inspect examples/starter perf
+flow inspect examples/starter color --x 20 --y 20   # the pixel's color
 flow inspect --attach tree --json
 
 flow screenshot examples/starter --out shot.png
@@ -132,9 +135,19 @@ flow screenshot --attach --out live.png
 flow mcp                          # JSON-RPC 2.0 on stdin/stdout
 ```
 
-`tree` is the semantic tree: accessibility fields and `testID`. `logs` includes console lines, runtime warnings, and UI-thread stalls longer than 16 ms. `perf` is commit timings and mount op counts. `clock` is `pause`, `advance`, `settle`, `resume` on a seekable clock. `--filmstrip` seeks that clock and writes one PNG contact sheet. `--scheme light,dark` writes both PNGs. `flow mcp` tools are `screenshot` (inline base64 PNG image block plus metadata), `inspect`, and `check`.
+`tree` is the semantic tree: accessibility fields and `testID`. In development builds `tree` and `layout` also give each view's `source` (file, line and column). `logs` includes console lines, runtime warnings, and UI-thread stalls longer than 16 ms. `perf` is commit timings and mount op counts. `clock` is `pause`, `advance`, `settle`, `resume` on a seekable clock. `--filmstrip` seeks that clock and writes one PNG contact sheet. `--scheme light,dark` writes both PNGs. `flow mcp` tools are `screenshot` (inline base64 PNG image block plus metadata), `inspect`, and `check`.
 
 ## Platforms and prerequisites
+
+Run `flow doctor` to see what is missing on this machine. It takes under a second and installs nothing.
+
+```sh
+flow doctor                       # this app or directory, every target
+flow doctor --target android      # fails when Android's tools are missing
+flow doctor --json
+```
+
+`flow build` and `flow package` run the same check first; `--no-preflight` skips it.
 
 Each desktop packages only on itself. Phones are reached from a computer.
 

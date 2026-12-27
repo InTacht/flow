@@ -319,7 +319,7 @@ enum Command {
         step: Option<u64>,
     },
     /// Read or drive an app: tree, layout, state, press, type, scroll,
-    /// hover, clock, prefer, logs, perf.
+    /// hover, clock, prefer, logs, perf, color.
     Inspect {
         /// Attach to a running session. Omit the address to discover it.
         #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "ADDR")]
