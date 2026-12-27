@@ -417,13 +417,13 @@ import fs from "fs/promises";
   const written = settled.filter((r) => r.status === "fulfilled").length;
   const refused = settled.length === 9 && settled[8].status === "rejected"
     && settled[8].reason.code === "ERR_FLOW_QUOTA_EXCEEDED";
-  // Both reads are under way at once: the second does not fit.
-  const reads = (await Promise.allSettled([fs.readFile("first"), fs.readFile("second")]))
-    .map((r) => r.status === "fulfilled" ? r.value.length : r.reason.code);
-  const one = reads.includes(40 * 1024 * 1024) && reads.includes("ERR_FLOW_QUOTA_EXCEEDED");
-  // Settled data returns to the budget.
-  const again = (await fs.readFile("second")).length === 40 * 1024 * 1024;
-  report(`${written} ${refused} ${one} ${again}`);
+  // Settled data returns to the budget: the writes', then the first
+  // read's, as both reads together are over it. (Whether two reads started
+  // at once overlap is up to the threads that open the files: the kernel's
+  // `native_reads_hold_the_budget_until_they_are_taken` tests that limit.)
+  const first = (await fs.readFile("first")).length === 40 * 1024 * 1024;
+  const second = (await fs.readFile("second")).length === 40 * 1024 * 1024;
+  report(`${written} ${refused} ${first} ${second}`);
 })().catch((e) => report(String(e)));
 "#,
         DATA_GRANT,

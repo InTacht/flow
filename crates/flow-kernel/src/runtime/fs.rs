@@ -1751,6 +1751,46 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
+    /// A file read holds its size of the budget until JS takes the data: a
+    /// second one that does not fit beside it is refused, and fits after.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_reads_hold_the_budget_until_they_are_taken() {
+        use crate::element::{Quotas, codes};
+        const SIZE: usize = 40 * 1024 * 1024;
+        let base = std::env::temp_dir().join(format!("flow-fs-budget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        for name in ["first", "second"] {
+            let file = std::fs::File::create(base.join(name)).unwrap();
+            file.set_len(SIZE as u64).unwrap();
+        }
+        let root = crate::access::canonicalize(&base).unwrap();
+        let make = |name: &str| super::Grant {
+            within: vec![(root.clone(), name.into())],
+            write: false,
+            name: name.into(),
+            path: name.into(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let quotas = Quotas::default();
+            let first = make("first").read(&quotas, false).await.unwrap();
+            assert_eq!(quotas.held(super::IN_FLIGHT), SIZE);
+            let refused = make("second").read(&quotas, false).await.err().unwrap();
+            assert_eq!(refused.code(), Some(codes::QUOTA_EXCEEDED));
+            assert_eq!(quotas.held(super::IN_FLIGHT), SIZE);
+            drop(first);
+            assert_eq!(quotas.held(super::IN_FLIGHT), 0);
+            let second = make("second").read(&quotas, false).await.unwrap();
+            assert_eq!(quotas.held(super::IN_FLIGHT), SIZE);
+            drop(second);
+        });
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     #[test]
     fn virtual_reads_hold_budget_and_preserve_host_error_fields() {
         use std::{future::Future, pin::Pin, sync::Arc};
