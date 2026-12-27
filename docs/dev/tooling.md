@@ -142,6 +142,9 @@ to that file. `C-h e` opens its log/error panel; closing it gives every row back
   `flow dev --server-only --host 127.0.0.1` for loopback only); with `--target android`, only `127.0.0.1` and `0.0.0.0`
   are accepted because `adb reverse` forwards the device's `127.0.0.1` to host `127.0.0.1`, and `run_android` passes
   `DevSession::loopback_url()`.
+- `flow dev --lan` binds `0.0.0.0` and makes a 128-bit token per session (`auth_token` in `crates/flow-dev/src/server.rs`).
+  HTTP and WebSocket requests carry it as `Authorization: Bearer`, `?token=`, or the cookie `flow_dev_token`, which a
+  request with `?token=` sets. Others get `401`. `--lan-no-auth` leaves the token out and prints a warning.
 - `flow run` and `flow dev` replace the previous FLOW development command on the chosen port. The CLI
   holds an OS file lock in the existing FLOW cache's `dev-sessions/` directory for the entire command,
   including Rust rebuilds and host / Android forwarding cleanup. A local stop file asks the owner to
@@ -1231,7 +1234,7 @@ it; the CLI keeps the workspace version, and `-V` shows the commit and `nightly`
 `FLOW_CHANNEL=nightly`, which the CLI's build script stamps in, and the nightly release carries `flow-release.json`
 (`{ version, commit }`). Pull
 requests and the merge queue never run it: its three builds are CI's longest and held the runners the queue waited for. The binaries are not signed: macOS quarantines downloads from a browser (`xattr -dr
-com.apple.quarantine flow`), and the Linux runtime needs glibc 2.39 and GTK 4.14 or newer (Ubuntu 24.04 and later).
+com.apple.quarantine flow`), and the Linux runtime needs glibc 2.35 and GTK 4.14 or newer (Ubuntu 24.04 and later).
 
 The same tag runs the crate release workflow, which publishes the library crates to crates.io (secret
 `CARGO_REGISTRY_TOKEN`): the main workspace's crates that do not inherit `publish = false` (they set `homepage`,
@@ -1248,8 +1251,9 @@ How users get it ([README](../../README.md#install-app-developers)):
 
 - `scripts/install/install.sh` and `scripts/install/install.ps1` (served at `flow.xqua.dev/install.sh`, `/install.ps1`, and
   attached to each release) download the latest archive or `FLOW_VERSION`, check its `.sha256` and replace
-  `~/.flow` (`%LOCALAPPDATA%\flow` on Windows) with it; `~/.local/bin/flow` links to it, Windows adds `bin` to the
-  user's `PATH`. The CLI resolves its own symlink (`runtime::cli_exe`) to find `bin/../runtime`: macOS reports
+  `~/.flow` (`%LOCALAPPDATA%\flow` on Windows) with it; `~/.local/bin/flow` links to it, and both scripts say what to
+  add to `PATH`. The shell script runs the new CLI once before it replaces the old one, and says when a Linux machine
+  has no GTK 4 or WebKitGTK. The CLI resolves its own symlink (`runtime::cli_exe`) to find `bin/../runtime`: macOS reports
   `current_exe` as it was run.
 - `install.sh --nightly` installs the `nightly` release the same way (`FLOW_VERSION=nightly` does too).
 - `flow upgrade [stable|nightly]` (`crates/flow-command/src/self_update.rs`) replaces the installed

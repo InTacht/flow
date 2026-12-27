@@ -320,6 +320,9 @@ fn dispatch_steps(
     }
 }
 
+/// What picking a color without a window answers.
+pub(crate) const NO_HEADLESS_COLOR: &str = "an app without a window has no real colors: start it with `flow run`, then pick the color with `--attach` (`attach` in `flow mcp`)";
+
 pub(crate) fn headless_value(
     session: &mut InspectSession,
     op: &str,
@@ -369,9 +372,8 @@ pub(crate) fn headless_value(
         "logs" => Ok(logs_json(session)),
         "perf" => Ok(perf_json(&session.perf())),
         "color" => {
-            let (x, y) = parse_point(args)?;
-            let frame = session.frame();
-            pick_color_json(&frame, x, y)
+            // `InspectSession::frame` sketches the layout in made-up colors.
+            Err(NO_HEADLESS_COLOR.to_owned())
         }
         other => Err(format!("unknown inspect op `{other}`")),
     }
