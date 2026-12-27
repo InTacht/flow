@@ -80,6 +80,9 @@ fn screenshot_headless(
     step: Option<u64>,
 ) -> anyhow::Result<()> {
     let mut session = visual::open_headless(entry)?;
+    crate::ui::note(
+        "a sketch of the layout, in made-up colors and without text: `--target` or `--attach` for the real look",
+    );
     if let Some((width, height)) = viewport {
         session
             .prefer(None, Some((width, height)), None)

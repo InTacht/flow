@@ -63,7 +63,7 @@ pub(crate) fn handle_line(line: &str) -> Option<String> {
 fn tools() -> Value {
     json!({
         "tools": [
-            tool("screenshot", "Capture a PNG of an app. Returns an image block and metadata.", json!({
+            tool("screenshot", "Capture a PNG of an app. Returns an image block and metadata. Without `attach` it is a sketch of the layout: boxes in made-up colors, no text.", json!({
                 "type": "object",
                 "properties": {
                     "entry": { "type": "string" },
@@ -104,7 +104,7 @@ fn tools() -> Value {
                     "target": { "type": "string", "description": "all, linux, macos, windows, ios, android, web, or tui" }
                 }
             })),
-            tool("pick_color", "Sample the rendered RGBA and hex color at pixel (x, y).", json!({
+            tool("pick_color", "Sample the rendered RGBA and hex color at pixel (x, y) of a running app (`attach`, \"\" for the only one).", json!({
                 "type": "object",
                 "properties": {
                     "entry": { "type": "string" },
@@ -114,7 +114,7 @@ fn tools() -> Value {
                     "scheme": { "type": "string" },
                     "viewport": { "type": "string" }
                 },
-                "required": ["x", "y"]
+                "required": ["attach", "x", "y"]
             }))
         ]
     })
@@ -309,15 +309,7 @@ fn pick_color_tool(args: &Value) -> Result<Value, (i32, String)> {
         }
         return flow_dev::call(addr, "color", json!({ "x": x, "y": y })).map_err(|e| (-32000, e));
     }
-    let entry = entry_of(args)?;
-    let mut session = visual::open_headless(&entry).map_err(|e| (-32000, e.to_string()))?;
-    if scheme.is_some() || viewport.is_some() {
-        session
-            .prefer(scheme, viewport, None)
-            .map_err(|e| (-32000, e))?;
-    }
-    visual::headless_value(&mut session, "color", &json!({ "x": x, "y": y }))
-        .map_err(|e| (-32000, e))
+    Err((-32000, visual::NO_HEADLESS_COLOR.to_owned()))
 }
 
 fn entry_of(args: &Value) -> Result<PathBuf, (i32, String)> {
@@ -376,6 +368,11 @@ mod tests {
         .unwrap();
         let missing_color: Value = serde_json::from_str(&missing_color).unwrap();
         assert!(missing_color.get("error").is_some(), "{missing_color}");
+        // Without a window there is no color to give, only a made-up one.
+        assert!(
+            missing_color.to_string().contains("no real colors"),
+            "{missing_color}"
+        );
 
         let preflight = handle_line(
             r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"dev_preflight","arguments":{"target":"web"}}}"#,

@@ -142,6 +142,9 @@ to that file. `C-h e` opens its log/error panel; closing it gives every row back
   `flow dev --server-only --host 127.0.0.1` for loopback only); with `--target android`, only `127.0.0.1` and `0.0.0.0`
   are accepted because `adb reverse` forwards the device's `127.0.0.1` to host `127.0.0.1`, and `run_android` passes
   `DevSession::loopback_url()`.
+- `flow dev --lan` binds `0.0.0.0` and makes a 128-bit token per session (`auth_token` in `crates/flow-dev/src/server.rs`).
+  HTTP and WebSocket requests carry it as `Authorization: Bearer`, `?token=`, or the cookie `flow_dev_token`, which a
+  request with `?token=` sets. Others get `401`. `--lan-no-auth` leaves the token out and prints a warning.
 - `flow run` and `flow dev` replace the previous FLOW development command on the chosen port. The CLI
   holds an OS file lock in the existing FLOW cache's `dev-sessions/` directory for the entire command,
   including Rust rebuilds and host / Android forwarding cleanup. A local stop file asks the owner to
