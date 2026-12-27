@@ -502,6 +502,9 @@ pub(crate) fn field(
     // just typed until it is taken back to that.
     let text_now = signal(untracked(shown));
     let correction = stored(None::<Spawned<()>>);
+    // The text the user typed last: the native field still holds it when
+    // the next key comes before the correction reaches it.
+    let last_typed = stored(String::new());
     // While the user's typed text waits for its `correction`: the field's
     // text is the correction's to set.
     let typing = stored(false);
@@ -568,8 +571,9 @@ pub(crate) fn field(
             // From here the field's text is the correction's (below), also
             // when the app's answer to an edit runs the effects early.
             typing.replace(true);
-            let before = text_now.get_untracked();
-            let (deleted, inserted) = diff(&before, text);
+            let now = text_now.get_untracked();
+            let (deleted, inserted) = last_typed.with(|last| typed_edit(&now, last, text));
+            last_typed.replace(text.to_owned());
             if inserted.is_empty() && deleted > 0 {
                 edit(&SegmentEditor::clear_segment);
             }
@@ -838,6 +842,21 @@ pub fn TimeField(props: TimeFieldProps, cx: Scope<TimeFieldEvent>) -> impl IntoE
         .children(field(config, time, changed))
 }
 
+/// The user's edit that made the native field's text `text`: of `now`, the
+/// field's text as it was last set, or of `last`, the text typed before,
+/// when the key came before `now` reached the native field. A key makes a
+/// small edit of the text it was typed into, so the smaller edit is the
+/// user's (`now` on a tie, or when `last` was not edited at all).
+fn typed_edit<'a>(now: &str, last: &str, text: &'a str) -> (usize, &'a str) {
+    let size = |(deleted, inserted): (usize, &str)| deleted + inserted.chars().count();
+    let (of_now, of_last) = (diff(now, text), diff(last, text));
+    if (1..size(of_now)).contains(&size(of_last)) {
+        of_last
+    } else {
+        of_now
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -848,6 +867,22 @@ mod tests {
 
     fn editor(precision: TimePrecision, cycle: HourCycle) -> SegmentEditor {
         SegmentEditor::new(t(9, 30, 0), precision, cycle)
+    }
+
+    #[test]
+    fn a_typed_edit_is_of_the_text_the_key_was_typed_into() {
+        // The native field was taken back to `now` before the key.
+        assert_eq!(typed_edit("00:30", "09:300", "00:309"), (0, "9"));
+        assert_eq!(typed_edit("00:30", "09:300", "00:3"), (1, ""));
+        // The same key again, making the same text as before.
+        assert_eq!(typed_edit("00:00", "00:000", "00:000"), (0, "0"));
+        // It was not yet: the key edits the text typed before.
+        assert_eq!(typed_edit("00:30", "09:300", "09:3009"), (0, "9"));
+        assert_eq!(typed_edit("00:00", "00:000", "00:0009"), (0, "9"));
+        assert_eq!(typed_edit("01:30", "09:301", "09:30"), (1, ""));
+        // Nothing typed before, and no edit.
+        assert_eq!(typed_edit("09:30", "", "09:301"), (0, "1"));
+        assert_eq!(typed_edit("09:30", "09:301", "09:30"), (0, ""));
     }
 
     #[test]

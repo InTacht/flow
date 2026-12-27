@@ -47,7 +47,7 @@ jobs:
             runtime_pkgs: flow-linux-host flow-linux-app
             ext: ""
             archive_ext: tar.gz
-          - os: ${{ github.repository == 'InTacht/flow' && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
+          - os: macos-26
             triple: aarch64-apple-darwin
             host: macos-arm64
             runtime_dir: macos
@@ -75,7 +75,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Exclude xqua home from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
@@ -92,9 +92,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci-release
-          key: xqua-release-v1-${{ matrix.host }}-${{ hashFiles('Cargo.lock') }}
+          key: xqua-release-v2-${{ matrix.host }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-release-v1-${{ matrix.host }}-
+            xqua-release-v2-${{ matrix.host }}-
       - name: Select the release xqua home
         shell: bash
         run: |
@@ -238,7 +238,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Install web and Android SDK tools
         run: |
           set -euo pipefail
@@ -275,9 +275,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci-release
-          key: xqua-release-v1-web-android-${{ hashFiles('Cargo.lock') }}
+          key: xqua-release-v2-web-android-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-release-v1-web-android-
+            xqua-release-v2-web-android-
       - name: Select the release xqua home
         shell: bash
         run: |
@@ -377,7 +377,7 @@ jobs:
 
   build-ios:
     name: Build ios (macos-arm64)
-    runs-on: ${{ github.repository == 'InTacht/flow' && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
+    runs-on: macos-26
     timeout-minutes: 180
     permissions:
       contents: read
@@ -387,15 +387,15 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.10.1"
+          version: "0.11.0"
       - name: Restore xqua home cache
         id: xqua-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.workspace }}/.xqua-ci-release
-          key: xqua-release-v1-ios-${{ hashFiles('Cargo.lock') }}
+          key: xqua-release-v2-ios-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
-            xqua-release-v1-ios-
+            xqua-release-v2-ios-
       - name: Select the release xqua home
         shell: bash
         run: |
