@@ -124,10 +124,11 @@ flow inspect examples/starter clock --action advance --ms 500
 flow inspect examples/starter prefer --scheme dark --viewport 390x844
 flow inspect examples/starter logs
 flow inspect examples/starter perf
-flow inspect examples/starter color --x 20 --y 20   # the pixel's color
-flow inspect --attach tree --json
+flow inspect color --x 20 --y 20 --attach   # the pixel's color, of a running app
+flow inspect tree --attach --json   # the operation comes before a bare --attach
 
-flow screenshot examples/starter --out shot.png
+flow screenshot examples/starter --out shot.png       # a sketch: boxes in made-up colors, no text
+flow screenshot examples/starter --target linux --out real.png   # the real look, or --attach
 flow screenshot examples/starter --scheme light,dark --viewport 390x844
 flow screenshot examples/starter --filmstrip 400 --step 100 --out film.png
 flow screenshot --attach --out live.png

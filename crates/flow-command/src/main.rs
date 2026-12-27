@@ -288,7 +288,8 @@ enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Human)]
         format: OutputFormat,
     },
-    /// Write a PNG of an app. Headless unless `--target` or `--attach`.
+    /// Write a PNG of an app. Without `--target` or `--attach` it is a sketch
+    /// of the layout: boxes in made-up colors, no text.
     Screenshot {
         /// The app entry. Omit it with `--attach`.
         #[arg(required_unless_present = "attach")]

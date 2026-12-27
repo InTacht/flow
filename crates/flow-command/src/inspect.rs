@@ -79,7 +79,7 @@ fn args_json(args: &InspectArgs<'_>) -> Value {
     value
 }
 
-/// `flow inspect <entry> <op>` or `flow inspect --attach <op>`.
+/// `flow inspect <entry> <op>` or `flow inspect <op> --attach`.
 pub(crate) fn split_args(
     attach: bool,
     args: &[String],
