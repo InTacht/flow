@@ -85,7 +85,8 @@ argv = [
   "--exclude", "flow-platform-web",
   "--exclude", "flow-platform-windows",
 ]
-sandbox = "auto"
+# ceiling: the sandbox gives tests no terminal, closes ~/.cargo/git, and without network closes local sockets, which some tests need; revisit: when it can allow these.
+sandbox = "off"
 network = false
 
 [[gates.checks]]
