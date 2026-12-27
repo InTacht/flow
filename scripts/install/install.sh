@@ -52,7 +52,13 @@ trap 'rm -rf "$tmpdir"' EXIT
 if ! curl -fsSL -o "$tmpdir/SHA256SUMS" "$base/SHA256SUMS"; then
   curl -fsSL -o "$tmpdir/SHA256SUMS" "$base/$archive.sha256"
 fi
-curl -fsSL -o "$tmpdir/$archive" "$base/$archive"
+echo "downloading flow for $host (about 90 MB)"
+# A progress bar in a terminal, nothing in a log.
+if [ -t 2 ]; then
+  curl -fL --progress-bar -o "$tmpdir/$archive" "$base/$archive"
+else
+  curl -fsSL -o "$tmpdir/$archive" "$base/$archive"
+fi
 
 expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$tmpdir/SHA256SUMS" | head -n 1)
 if [ -z "$expected" ] && [ "$(wc -l < "$tmpdir/SHA256SUMS")" -eq 1 ]; then
@@ -78,6 +84,15 @@ if [ ! -d "$unpack/flow/bin" ] || [ ! -d "$unpack/flow/runtime" ]; then
   exit 1
 fi
 
+# Tried before it replaces an installation that works.
+if ! "$unpack/flow/bin/flow" --version >/dev/null; then
+  echo "this flow does not run on this machine; nothing was installed" >&2
+  if [ "$os" = Linux ]; then
+    echo "it needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12)" >&2
+  fi
+  exit 1
+fi
+
 flow_home="${FLOW_HOME:-$HOME/.flow}"
 mkdir -p "$flow_home"
 rm -rf "$flow_home/bin" "$flow_home/runtime"
@@ -97,7 +112,23 @@ if [ -f "$flow_home/bin/agent" ]; then
 fi
 
 echo "installed flow $host to $flow_home (linked at $dest/flow)"
+echo
 case ":$PATH:" in
   *":$dest:"*) ;;
-  *) echo "Add $dest to PATH, then run: flow --help" ;;
+  *)
+    echo "$dest is not on your PATH. Add this line to your shell's profile, and run it here too:"
+    echo "  export PATH=\"$dest:\$PATH\""
+    echo
+    ;;
 esac
+# The CLI needs no libraries; the app windows of `flow run` do.
+if [ "$os" = Linux ] && command -v ldd >/dev/null 2>&1; then
+  if ldd "$flow_home/runtime/linux/flow-linux-host" 2>/dev/null | grep -q "=> not found"; then
+    echo "App windows need GTK 4.14 or newer and WebKitGTK 6.0, which are missing here."
+    echo "On Ubuntu 24.04, Debian 13 and newer: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4"
+    echo
+  fi
+fi
+echo "Start an app:"
+echo "  flow init my-app"
+echo "  flow run my-app"

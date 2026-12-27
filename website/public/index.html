@@ -34,11 +34,11 @@
       <a href="#runtime" data-spy="runtime">Runtime</a>
       <a href="#platforms" data-spy="platforms">Platforms</a>
       <a href="#releases" data-spy="releases">Releases</a>
-      <span class="soon">Docs<em>soon</em></span>
+      <a href="https://github.com/InTacht/flow/blob/main/docs/engine.md">Docs</a>
       <span class="soon">Gallery<em>soon</em></span>
     </nav>
     <div class="nav-right">
-      <span class="ver">engine <b>v0.1.0</b></span>
+      <span class="ver">engine <b>v@FLOW_VERSION@</b></span>
       <a class="btn btn-solid" href="#install">Install
         <svg aria-hidden="true" width="8" height="11" viewBox="0 0 9 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 1l5 5-5 5"/></svg>
       </a>
@@ -58,7 +58,7 @@
     <div class="hero-copy">
       <div class="eyebrow" data-r>
         <span class="dot" aria-hidden="true"></span>
-        <span class="mono">Flow · Rust + TypeScript · engine 0.1.0</span>
+        <span class="mono">Flow · Rust + TypeScript · engine @FLOW_VERSION@</span>
       </div>
       <h1 data-split aria-label="One app. Eight native UIs.">
         <span class="line">One app.</span>
@@ -77,7 +77,7 @@
         <span>one codebase</span>
         <span>no Node.js toolchain</span>
         <span>Apache-2.0</span>
-        <span>engine v0.1.0</span>
+        <span>engine v@FLOW_VERSION@</span>
       </div>
     </div>
 
@@ -797,7 +797,7 @@ pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
     <div class="side">
       <p class="lead" data-r style="--d:150ms">No clone, no Rust, no Git LFS and no account. The script downloads the flow binary for your machine and checks its SHA-256 before installing it.</p>
       <div class="chips" data-r style="--d:260ms">
-        <span class="chip a">first release soon</span>
+        <span class="chip a">v@FLOW_VERSION@</span>
         <span class="chip">no login</span>
         <span class="chip c">checksum verified</span>
       </div>
@@ -817,7 +817,7 @@ pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
           <code id="cmdPs">irm https://flow.xqua.dev/install.ps1 | iex</code>
           <button class="copybtn" data-copy="cmdPs">Copy</button>
         </div>
-        <p class="small"><strong>The first public release is on its way;</strong> these commands start working the day it is published. macOS and Linux use the shell form, on arm64 or x86-64. Windows PowerShell uses the second. Run it once per machine; later upgrades are flow upgrade.</p>
+        <p class="small">macOS on Apple silicon and Linux on x86-64 or arm64 use the shell form. Windows PowerShell, on x86-64, uses the second. App windows on Linux need GTK 4.14 or newer and WebKitGTK 6.0 (Ubuntu 24.04, Debian 13). Run it once per machine; later upgrades are flow upgrade.</p>
         <div class="chips">
           <span class="chip c">no clone</span>
           <span class="chip">no Git LFS</span>
@@ -834,7 +834,7 @@ pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
         </div>
       </div>
       <div class="install-foot">
-        <span>engine 0.1.0 · Apache-2.0</span>
+        <span>engine @FLOW_VERSION@ · Apache-2.0</span>
         <span>The engine itself builds from source with Rust, LLVM and the platform C++ toolchain.</span>
       </div>
     </div>
@@ -873,7 +873,7 @@ pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
       </a>
       <p>A Rust and TypeScript app framework. One app, eight native UIs.</p>
       <div class="chips">
-        <span class="chip">engine 0.1.0</span>
+        <span class="chip">engine @FLOW_VERSION@</span>
         <span class="chip a">Apache-2.0</span>
       </div>
     </div>
@@ -892,23 +892,22 @@ pub fn Chip(props: ChipProps, cx: Scope&lt;ChipEvent&gt;)
     </nav>
     <nav aria-label="Soon">
       <span class="mono">Soon</span>
-      <span class="soon">Docs</span>
       <span class="soon">Elements and API</span>
       <span class="soon">Gallery</span>
       <span class="soon">Playground</span>
     </nav>
     <nav aria-label="Project">
       <span class="mono">Project</span>
-      <span>Version 0.1.0</span>
+      <span>Version @FLOW_VERSION@</span>
       <span>License Apache-2.0</span>
-      <a href="#install">Public releases</a>
+      <a href="https://github.com/InTacht/flow/blob/main/docs/engine.md">Docs</a>
+      <a href="https://github.com/InTacht/flow/releases">Public releases</a>
     </nav>
   </div>
   <div class="wordmark sec" id="wordmark" aria-hidden="true">flow<span>flow</span></div>
   <div class="legal sec">
     <span>flow is made by InTacht Labs (<a href="https://intacht.com">https://intacht.com</a>). Apache-2.0.</span>
     <span>Static site · no cookies</span>
-    <span>Docs publish when they exist</span>
   </div>
 </footer>
 </div>

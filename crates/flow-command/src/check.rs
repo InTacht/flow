@@ -207,7 +207,7 @@ pub(crate) fn check(
     if !status.success() {
         bail!("type check failed ({status})");
     }
-    log::info!("no type errors in {}", dir.display());
+    crate::ui::done(format!("no type errors in {}", crate::ui::path(&dir)));
     Ok(())
 }
 
@@ -454,7 +454,9 @@ fn typescript() -> anyhow::Result<PathBuf> {
     let url = format!(
         "https://registry.npmjs.org/@typescript/typescript-{name}/-/typescript-{name}-{TYPESCRIPT}.tgz"
     );
-    log::info!("downloading TypeScript {TYPESCRIPT} ({url})");
+    let step = crate::ui::Step::start(format!(
+        "downloading TypeScript {TYPESCRIPT}, once per machine"
+    ));
     let mut tarball = Vec::new();
     ureq::get(&url)
         .call()
@@ -479,6 +481,7 @@ fn typescript() -> anyhow::Result<PathBuf> {
         // Another run installed it meanwhile.
         let _ = std::fs::remove_dir_all(&partial);
     }
+    step.done("downloaded TypeScript");
     Ok(tsc)
 }
 

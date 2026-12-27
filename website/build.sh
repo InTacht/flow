@@ -49,6 +49,13 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -R "$PUBLIC"/. "$OUT"/
 cp "$THEME" "$OUT/theme.css"
+# The page names the engine's version as @FLOW_VERSION@: the workspace's own.
+VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/../Cargo.toml" | head -n 1)
+if [ -z "$VERSION" ]; then
+  echo "error: no version in Cargo.toml" >&2
+  exit 1
+fi
+sed "s/@FLOW_VERSION@/$VERSION/g" "$PUBLIC/index.html" > "$OUT/index.html"
 # The install scripts the page points at. They live in scripts/install; the
 # page links the copies the release publishes, this one is the same file.
 cp "$ROOT/../scripts/install/install.sh" "$OUT/install.sh"
