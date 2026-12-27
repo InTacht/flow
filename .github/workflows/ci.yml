@@ -208,17 +208,14 @@ jobs:
   macos:
     name: macOS (xqua check platform crates)
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    # With the repository variable MAC_RUNNER set to `mini`, our own code runs
-    # this job on our Mac. Forks, bots, and everything without that variable use
-    # GitHub's Mac. This condition only chooses the machine: the Mac itself
-    # refuses other jobs. It accepts only this file, so keep its path.
-    runs-on: >-
-      ${{ vars.MAC_RUNNER == 'mini' && github.repository == 'InTacht/flow'
+    if: >-
+      needs.changes.outputs.rust == 'true'
+      && github.repository == 'InTacht/flow'
       && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User')
-      && fromJSON('["self-hosted","macOS","ARM64","mini"]')
-      || 'macos-26' }}
+      || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User'))
+    # Always run on our Mac mini with no GitHub-hosted fallback; fork and bot
+    # PRs skip this job. The runner accepts only this file, so keep its path.
+    runs-on: [self-hosted, macOS, ARM64, mini]
     timeout-minutes: 60
     steps:
       - name: Remove what earlier jobs left on our own Mac
