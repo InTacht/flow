@@ -75,7 +75,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.11.0"
+          version: "0.11.1"
       - name: Exclude xqua home from Windows Defender
         if: runner.os == 'Windows'
         shell: pwsh
@@ -238,7 +238,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.11.0"
+          version: "0.11.1"
       - name: Install web and Android SDK tools
         run: |
           set -euo pipefail
@@ -387,7 +387,7 @@ jobs:
       - name: Setup xqua
         uses: InTacht/xqua@v0
         with:
-          version: "0.11.0"
+          version: "0.11.1"
       - name: Restore xqua home cache
         id: xqua-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
