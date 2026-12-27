@@ -5,7 +5,7 @@ All notable changes to `flow` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-27
 
 ### Added
 
@@ -22,12 +22,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - `flow check` says when it passes, and shows the first download of the TypeScript compiler (#46).
 - The installers show the download, say what to add to `PATH` and what to run next, name missing GTK 4 or WebKitGTK on Linux, and keep the old version when the new one does not start (#46).
 - Building Flow from a checkout needs `xqua` 0.11.0 or newer; the managed `xqua` that `flow` installs when none is found is 0.11.1.
-- The macOS CI job runs on GitHub's `macos-26` runner again.
+- macOS CI and release builds (macOS and iOS) run on the self-hosted Apple Silicon Mac runner with no GitHub-hosted fallback.
 
 ### Fixed
 
 - `TimeField` and the time in `DatePicker`: a key typed right after another could count the earlier digit twice and set the wrong time.
 - `flow inspect`, `flow screenshot` and `flow mcp` with `--attach` sometimes failed on Windows and macOS with a dropped connection.
+
+### Known Limits
+
+- No prebuilt binaries for Intel Macs or Windows on ARM.
+- Desktop app windows on Linux require Ubuntu 24.04 or Debian 13 (GTK 4.14 and WebKitGTK 6.0).
+- `flow dev --lan` traffic is not encrypted.
 
 ## [0.3.0] - 2026-12-21
 
