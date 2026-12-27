@@ -1,7 +1,10 @@
 //! `MarkdownStream` keeps a frozen prefix across `append`, and a
 //! `ReadonlyListSource` virtualizes by `count` and `get`.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use crossbeam_channel::Receiver;
 use flow_base::{MarkdownStream, markdown_stream};
@@ -58,12 +61,27 @@ struct Seen {
 }
 
 impl Seen {
-    fn take(&mut self, rx: &Receiver<MountBatch>) {
+    /// Takes batches until every one of `parts` is shown (or 10 seconds
+    /// passed), then until none arrives for 200 ms. The quiet period alone is
+    /// no sign that the engine is done: on a busy machine the first batch
+    /// itself can take longer.
+    fn take_until(&mut self, rx: &Receiver<MountBatch>, parts: &[&str]) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while parts.iter().any(|part| self.id_of(part).is_none()) {
+            let Ok(batch) = rx.recv_deadline(deadline) else {
+                return;
+            };
+            self.add(batch);
+        }
         while let Ok(batch) = rx.recv_timeout(Duration::from_millis(200)) {
-            for item in batch.items {
-                if let MountItem::Text { id, text, .. } = item {
-                    self.texts.insert(id, text.text.clone());
-                }
+            self.add(batch);
+        }
+    }
+
+    fn add(&mut self, batch: MountBatch) {
+        for item in batch.items {
+            if let MountItem::Text { id, text, .. } = item {
+                self.texts.insert(id, text.text.clone());
             }
         }
     }
@@ -97,13 +115,13 @@ fn Stream() -> impl IntoElement {
 fn a_stream_append_keeps_the_prefix_text() {
     let (engine, rx) = start(Root::of::<Stream>());
     let mut seen = Seen::default();
-    seen.take(&rx);
+    seen.take_until(&rx, &["Alpha", "grow"]);
     let alpha = seen.id_of("Alpha").expect("the prefix is shown");
     let grow = seen.id_of("grow").expect("the append control");
     engine
         .control()
         .dispatch_event(grow, EventKind::Press, EventPayload::None);
-    seen.take(&rx);
+    seen.take_until(&rx, &["Gamma"]);
     assert_eq!(seen.id_of("Alpha"), Some(alpha), "{:?}", seen.texts);
     assert!(
         seen.texts.values().any(|text| text.contains("Gamma")),
@@ -158,7 +176,7 @@ fn Big() -> impl IntoElement {
 fn a_source_list_reads_the_visible_window() {
     let (engine, rx) = start(Root::of::<Big>());
     let mut seen = Seen::default();
-    seen.take(&rx);
+    seen.take_until(&rx, &["row 0", "notes 0"]);
     assert!(seen.id_of("row 0").is_some(), "{:?}", seen.texts);
     assert!(
         seen.id_of("row 4999").is_none(),
@@ -169,6 +187,6 @@ fn a_source_list_reads_the_visible_window() {
     engine
         .control()
         .dispatch_event(notes, EventKind::Press, EventPayload::None);
-    seen.take(&rx);
+    seen.take_until(&rx, &["notes 2"]);
     assert_eq!(seen.texts.get(&notes).map(String::as_str), Some("notes 2"));
 }

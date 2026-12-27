@@ -14,7 +14,9 @@ use std::{
 use chrono::NaiveTime;
 use flow_base::{HourCycle, TimeFieldSegmentEntry, TimeOfDay, TimePrecision, time_field};
 use flow_engine::EngineConfig;
-use flow_kernel::{MountItem, NodeId, Size, platform::Os, prelude::*};
+use flow_kernel::{
+    EventKind, EventPayload, MountItem, NodeId, Size, ViewKind, platform::Os, prelude::*,
+};
 use flow_testing::{Headless, Screen};
 
 #[derive(Clone, PartialEq, Props)]
@@ -195,6 +197,52 @@ fn digits_fill_the_selected_segment_and_move_on() {
             see(&mut app, "Value: 14:05:00");
         }
     }
+}
+
+/// The native field reports `text` after its edit number `count`, whatever
+/// the engine has set its text to since.
+fn native_text(app: &mut App, text: &str, count: u32) {
+    let id = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.kind == ViewKind::Input)
+        .expect("the native field")
+        .id;
+    app.engine().control().dispatch_event(
+        id,
+        EventKind::ChangeText,
+        EventPayload::Text {
+            text: text.to_owned(),
+            count,
+        },
+    );
+    // Long enough for the field to take the typed text back.
+    app.idle(Duration::from_millis(50)).unwrap();
+}
+
+#[test]
+fn a_key_before_the_typed_text_is_taken_back_counts_once() {
+    let mut app = start(props());
+    app.press("text:09").unwrap();
+    see(&mut app, "09^");
+    native_text(&mut app, "09:300", 1);
+    see(&mut app, "00^");
+    // The native field still held `09:300` when the 9 was typed: only the 9
+    // is new, and the minute stays.
+    native_text(&mut app, "09:3009", 2);
+    see(&mut app, "30^");
+    assert_eq!(log(&app), "00:30:00 09:30:00");
+
+    // The same for a backspace: it resets the hour and types nothing.
+    let mut app = start(props());
+    app.press("text:09").unwrap();
+    see(&mut app, "09^");
+    native_text(&mut app, "09:301", 1);
+    see(&mut app, "01^");
+    native_text(&mut app, "09:30", 2);
+    see(&mut app, "00^");
+    assert_eq!(log(&app), "01:30:00 00:30:00");
 }
 
 #[test]
