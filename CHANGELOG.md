@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Changed
 
-- Building Flow from a checkout needs `xqua` 0.11.0 or newer; the managed `xqua` that `flow` installs when none is found is 0.11.0 too.
+- Building Flow from a checkout needs `xqua` 0.11.0 or newer; the managed `xqua` that `flow` installs when none is found is 0.11.1.
 - The macOS CI job runs on GitHub's `macos-26` runner again.
 
 ### Fixed
