@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Changed
+
+- Building Flow from a checkout needs `xqua` 0.11.0 or newer; the managed `xqua` that `flow` installs when none is found is 0.11.0 too.
+- The macOS CI job runs on GitHub's `macos-26` runner again.
+
 ### Fixed
 
 - `TimeField` and the time in `DatePicker`: a key typed right after another could count the earlier digit twice and set the wrong time.

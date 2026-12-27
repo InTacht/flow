@@ -1,4 +1,4 @@
-# Workspace declaration for InTacht/flow on xqua 0.10.1 (schema 1).
+# Workspace declaration for InTacht/flow on xqua 0.11.0 (schema 1).
 # ceiling: add [gates.signing] once maintainer Ed25519 keys are provisioned.
 
 [workspace]
@@ -35,8 +35,7 @@ test_cache = "verified_or_confined"
 [[gates.checks]]
 name = "fmt"
 argv = ["xqua", "fmt", "--toolchain", "nightly-2026-11-29", "--all", "--check"]
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[gates.checks]]
@@ -100,8 +99,7 @@ argv = [
   "test",
   "examples/play",
 ]
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
@@ -111,8 +109,7 @@ argv = ["xqua", "build", "-p", "flow-command", "--bin", "flow"]
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
@@ -131,15 +128,14 @@ argv = [
 inputs = ["packages/ui/**", "examples/play/tests/gallery-ui.test.tsx"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
 name = "example-starter-check"
 description = "Typecheck examples/starter (also typechecks packages/ui/src)"
 depends_on = ["build-cli"]
-# ceiling: `flow check` executes `tsc` from `~/.cache/flow/` (blocked by Landlock even with `--network`: Permission denied, os error 13) and may download `tsc` on a cold cache. revisit: xqua native TS/JS or explicit rw/ro path grants.
+# ceiling: `flow check` runs `tsc` from `~/.cache/flow/`, which the sandbox closes, and downloads it when it is missing; revisit: when `--rw-path ~/.cache/flow` is approved for this task.
 argv = [
   "xqua",
   "exec",
@@ -153,7 +149,6 @@ argv = [
 inputs = ["examples/starter/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
 sandbox = "off"
 network = true
 
@@ -173,15 +168,14 @@ argv = [
 inputs = ["examples/starter/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
 name = "example-play-check"
 description = "Typecheck examples/play showcase app"
 depends_on = ["example-starter-check"]
-# ceiling: same `~/.cache/flow/` `tsc` execution under Landlock as example-starter-check. revisit: xqua native TS/JS or explicit rw/ro path grants.
+# ceiling: needs `~/.cache/flow/` like example-starter-check; revisit: with it.
 argv = [
   "xqua",
   "exec",
@@ -195,7 +189,6 @@ argv = [
 inputs = ["examples/play/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
 sandbox = "off"
 network = true
 
@@ -215,8 +208,7 @@ argv = [
 inputs = ["examples/play/**", "packages/ui/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
-sandbox = "off"
+sandbox = "auto"
 network = false
 
 [[tasks]]
@@ -245,7 +237,7 @@ argv = [
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**"]
 outputs = []
 cache = false
-# ceiling: nested xqua needs ~/.xqua write access outside Landlock rw_paths; revisit: Wave 3 native task kinds / nested RPC.
+# ceiling: the sandbox gives tests no terminal, closes ~/.cargo/git, and without network closes local sockets, which some tests need; revisit: when it can allow these.
 sandbox = "off"
 network = false
 
