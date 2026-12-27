@@ -231,6 +231,16 @@ jobs:
             chmod -R u+w "$home"
             rm -rf "$home"
           fi
+      - name: Find rustup on our own Mac
+        # The runner service starts without the PATH of a login shell.
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+            echo "::error::rustup is missing on this Mac. Install it from https://rustup.rs"
+            exit 1
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup xqua
