@@ -152,6 +152,8 @@ fn answer(
     handler: &dyn Fn(AttachRequest) -> AttachReply,
 ) -> std::io::Result<()> {
     disable_nagle(&stream);
+    // Windows and macOS accept connections in the listener's mode.
+    stream.set_nonblocking(false)?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
     let mut reader = BufReader::new(stream);
@@ -255,6 +257,33 @@ mod tests {
         disable_nagle(&accepted);
         assert!(connected.nodelay().unwrap());
         assert!(accepted.nodelay().unwrap());
+    }
+
+    /// Windows and macOS hand the listener's non-blocking mode on to the
+    /// connections it accepts, so a request a moment behind its connection
+    /// was dropped. Set by hand here: Linux does not.
+    #[test]
+    fn a_request_behind_its_connection_is_answered() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+            let _ = stream.write_all(b"{\"id\":7,\"op\":\"tree\"}\n");
+            let mut line = String::new();
+            let _ = BufReader::new(stream).read_line(&mut line);
+            line
+        });
+        let (stream, _) = listener.accept().unwrap();
+        stream.set_nonblocking(true).unwrap();
+        let answered = answer(stream, &|request| AttachReply {
+            id: request.id,
+            ok: true,
+            value: None,
+            error: None,
+        });
+        assert!(answered.is_ok(), "{answered:?}");
+        assert!(client.join().unwrap().contains("\"id\":7"));
     }
 
     #[test]
