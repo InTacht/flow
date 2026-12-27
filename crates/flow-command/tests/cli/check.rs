@@ -49,4 +49,6 @@ fn check_warns_of_flow_json_it_ignores() {
     );
     assert!(stderr.contains(r#"unknown key "width""#), "{stderr}");
     assert!(stderr.contains("unknown key `futureKey`"), "{stderr}");
+    // A check that passes says so.
+    assert!(stderr.contains("no type errors in"), "{stderr}");
 }

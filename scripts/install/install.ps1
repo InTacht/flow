@@ -5,6 +5,11 @@
 # Source of truth. The release workflow publishes this file with the archives;
 # edit here, never in a published copy.
 $ErrorActionPreference = "Stop"
+# Windows PowerShell redraws its progress bar for every block it receives, which
+# makes a large download many times slower. Restored below: `iex` runs this
+# script in the caller's session.
+$oldProgress = $ProgressPreference
+$ProgressPreference = "SilentlyContinue"
 
 # Where the releases live. The override exists for tests against a local
 # fixture; the published releases are the default.
@@ -30,6 +35,7 @@ try {
   } catch {
     Invoke-WebRequest -Uri "$base/$archive.sha256" -OutFile "$tmp.sums"
   }
+  Write-Host "downloading flow for $hostTag (about 90 MB)"
   Invoke-WebRequest -Uri "$base/$archive" -OutFile $tmp
 
   $expected = (Get-Content "$tmp.sums" | Where-Object { $_ -match "\s\*?$([regex]::Escape($archive))$" } | ForEach-Object { ($_ -split '\s+')[0] } | Select-Object -First 1)
@@ -56,8 +62,18 @@ try {
 
   $binDir = Join-Path $flowHome "bin"
   Write-Host "installed flow $hostTag to $binDir\flow.exe"
-  Write-Host "Add $binDir to PATH, then run: flow --help"
+  Write-Host ""
+  if (($env:Path -split ";") -notcontains $binDir) {
+    Write-Host "$binDir is not on your PATH. For this window:"
+    Write-Host "  `$env:Path = `"$binDir;`$env:Path`""
+    Write-Host "For new windows, add it under Settings, `"Edit environment variables for your account`", Path."
+    Write-Host ""
+  }
+  Write-Host "Start an app:"
+  Write-Host "  flow init my-app"
+  Write-Host "  flow run my-app"
 } finally {
+  $ProgressPreference = $oldProgress
   if (Test-Path $tmp) { Remove-Item -Force $tmp }
   if (Test-Path "$tmp.sums") { Remove-Item -Force "$tmp.sums" }
   if (Test-Path $unpack) { Remove-Item -Recurse -Force $unpack }

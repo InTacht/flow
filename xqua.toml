@@ -251,6 +251,7 @@ inputs = [
   "website/public/**",
   "website/theme.css",
   "scripts/install/**",
+  "Cargo.toml",
 ]
 outputs = [
   "website/dist/index.html",

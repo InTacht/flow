@@ -39,6 +39,19 @@ irm https://flow.xqua.dev/install.ps1 | iex
 
 The scripts download the archive for the machine from the latest GitHub Release and check it against that release's `SHA256SUMS`. Later upgrades are `flow upgrade`, which reads the latest release and stays on the installed channel.
 
+Then make an app, change it, test it and package it:
+
+```sh
+flow init my-app
+cd my-app
+flow run                      # a window; edit App.tsx and it updates
+flow test                     # runs App.test.tsx
+flow check                    # type check
+flow package --target linux   # or macos, windows, web, android, ios
+```
+
+There are builds for macOS on Apple silicon, Linux on x86-64 and arm64, and Windows on x86-64. On Linux the CLI needs glibc 2.35 or newer, and app windows need GTK 4.14 or newer and WebKitGTK 6.0, so Ubuntu 24.04 or Debian 13: `sudo apt install libgtk-4-1 libwebkitgtk-6.0-4`. The runtimes for web, Android, iOS and the terminal are downloaded when a command first needs them.
+
 ## Layout
 
 | Path | What |
