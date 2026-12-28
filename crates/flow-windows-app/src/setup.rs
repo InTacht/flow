@@ -63,13 +63,9 @@ fn run_setup(exe: &Path) -> ExitCode {
             SetupAction::Install
         };
         let backend = WindowsSetupBackend::new(exe.to_path_buf(), opened, mode_uninstall);
-        let opts = SetupRunOptions {
-            action: action_name(action).to_owned(),
-            install_dir: cli.dir,
-            start_menu: None,
-            desktop: None,
-            register_path: None,
-        };
+        let mut opts = SetupRunOptions::default();
+        opts.action = action_name(action).to_owned();
+        opts.install_dir = cli.dir;
         return match backend.run(opts) {
             Ok(res) if res.ok => ExitCode::SUCCESS,
             Ok(res) => {
@@ -108,13 +104,7 @@ fn run_setup(exe: &Path) -> ExitCode {
 
     // SAFETY: `flow/setup/bundle.flowc` was verified by `open_setup` SHA-256
     // (and optional Ed25519 signature) from our own EOF payload.
-    let bundle = match unsafe { Bundle::bytecode(bytecode) } {
-        Ok(bundle) => bundle,
-        Err(err) => {
-            flow_platform_windows::fatal_error(&format!("Cannot load setup UI: {err}"));
-            return ExitCode::FAILURE;
-        }
-    };
+    let bundle = unsafe { Bundle::bytecode(bytecode) };
 
     let options = AppOptions {
         app_id,
@@ -261,24 +251,24 @@ impl SetupBackend for WindowsSetupBackend {
         } else {
             preview.install_dir
         };
-        Ok(SetupInfo {
-            name: self.opened.manifest.name.clone(),
-            id: self.opened.manifest.id.clone(),
-            version: self.opened.manifest.version.clone(),
-            default_install_dir,
-            installed,
-            installed_version,
-            start_menu: self.opened.manifest.shortcuts.start_menu,
-            desktop: self.opened.manifest.shortcuts.desktop,
-            cli_name: self.opened.manifest.cli.name.clone().unwrap_or_default(),
-            register_path: self.opened.manifest.cli.register_path,
-            signed: self.opened.signed,
-            mode: if self.mode_uninstall {
-                "uninstall".to_owned()
-            } else {
-                "install".to_owned()
-            },
-        })
+        let mut info = SetupInfo::default();
+        info.name = self.opened.manifest.name.clone();
+        info.id = self.opened.manifest.id.clone();
+        info.version = self.opened.manifest.version.clone();
+        info.default_install_dir = default_install_dir;
+        info.installed = installed;
+        info.installed_version = installed_version;
+        info.start_menu = self.opened.manifest.shortcuts.start_menu;
+        info.desktop = self.opened.manifest.shortcuts.desktop;
+        info.cli_name = self.opened.manifest.cli.name.clone().unwrap_or_default();
+        info.register_path = self.opened.manifest.cli.register_path;
+        info.signed = self.opened.signed;
+        info.mode = if self.mode_uninstall {
+            "uninstall".to_owned()
+        } else {
+            "install".to_owned()
+        };
+        Ok(info)
     }
 
     fn run(&self, options: SetupRunOptions) -> Result<SetupResult, String> {
@@ -338,13 +328,13 @@ impl SetupBackend for WindowsSetupBackend {
                 }
             }
             update_user_path(&install_plan.steps)?;
-            return Ok(SetupResult {
-                ok: true,
-                action: options.action,
-                install_dir: install_plan.install_dir,
-                exe_path: String::new(),
-                message: format!("{} has been uninstalled.", manifest.name),
-            });
+            let mut res = SetupResult::default();
+            res.ok = true;
+            res.action = options.action;
+            res.install_dir = install_plan.install_dir;
+            res.exe_path = String::new();
+            res.message = format!("{} has been uninstalled.", manifest.name);
+            return Ok(res);
         }
 
         fs::create_dir_all(&install_dir)
@@ -399,18 +389,18 @@ impl SetupBackend for WindowsSetupBackend {
             *guard = Some(exe_path.clone());
         }
 
-        Ok(SetupResult {
-            ok: true,
-            action: options.action,
-            install_dir: install_plan.install_dir,
-            exe_path: exe_path.to_string_lossy().into_owned(),
-            message: format!(
-                "{} {} installed to {}",
-                manifest.name,
-                manifest.version,
-                install_dir.display()
-            ),
-        })
+        let mut res = SetupResult::default();
+        res.ok = true;
+        res.action = options.action;
+        res.install_dir = install_plan.install_dir;
+        res.exe_path = exe_path.to_string_lossy().into_owned();
+        res.message = format!(
+            "{} {} installed to {}",
+            manifest.name,
+            manifest.version,
+            install_dir.display()
+        );
+        Ok(res)
     }
 
     fn launch(&self) -> Result<(), String> {
