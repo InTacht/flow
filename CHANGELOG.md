@@ -15,9 +15,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - `flow inspect color --x <x> --y <y>` returns the color of one pixel of a running app (`--attach`). `flow mcp` has it as `pick_color`. Without a window there are no real colors, so it says so (#33).
 - Test selectors also find buttons, inputs and other controls by their accessible name, after `testID`, `accessibilityLabel` and visible text (#33).
 - `flow dev --lan` serves devices on your network and protects the session with a new random token each time. The printed addresses contain it. `--lan-no-auth` turns the token off (#34).
+- `@intacht/flow/setup` (`Setup.info`, `Setup.run`, `Setup.launch`, `Setup.close`) and the built-in `FLOWSTP1` Windows `Setup.exe` runtime in `flow-windows-app` (`--silent`, `--uninstall`, `--uninstall-clean`, `--repair`, `--dir`, shortcuts, `HKCU` uninstall registration, and `PATH` updates).
 
 ### Changed
 
+- `flow package --target windows` now builds a self-extracting `Setup.exe` (`FLOWSTP1` with compiled setup TSX UI) by default instead of requiring Inno Setup; `"inno"` remains available when configured explicitly.
+- Packaged artifacts use `{name}-["setup-"]{version}-{build}.{ext}` naming across targets (`-setup-` included only for setup installers).
 - `flow screenshot` without `--target` or `--attach` says that its picture is a sketch of the layout, not the real look.
 - `flow check` says when it passes, and shows the first download of the TypeScript compiler (#46).
 - The installers show the download, say what to add to `PATH` and what to run next, name missing GTK 4 or WebKitGTK on Linux, and keep the old version when the new one does not start (#46).

@@ -52,7 +52,7 @@ pub(crate) struct DesktopInstaller {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WindowsInstaller {
-    /// `"setup-exe"`, `"inno"`, or `"msix"`. Omitted means Inno Setup.
+    /// `"setup-exe"`, `"inno"`, or `"msix"`. Omitted means `"setup-exe"`.
     pub(crate) format: Option<String>,
     /// The app's setup screen, a `.ts` or `.tsx` path inside the app.
     /// Omitted means the built-in setup screen.
@@ -363,7 +363,7 @@ pub(crate) fn check_windows_entry(entry: &str) -> anyhow::Result<()> {
 }
 
 impl InstallerConfig {
-    /// The Windows packaging this installer asks for. Omitted means Inno Setup.
+    /// The Windows packaging this installer asks for. Omitted means `"setup-exe"`.
     pub(crate) fn windows_format(&self) -> anyhow::Result<WindowsFormat> {
         let Some(format) = self
             .desktop
@@ -371,7 +371,7 @@ impl InstallerConfig {
             .as_ref()
             .and_then(|w| w.format.as_deref())
         else {
-            return Ok(WindowsFormat::Inno);
+            return Ok(WindowsFormat::SetupExe);
         };
         match format {
             "setup-exe" => Ok(WindowsFormat::SetupExe),

@@ -48,7 +48,11 @@ log.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 flow-base.workspace = true
+flow-kernel.workspace = true
 flow-platform-windows.workspace = true
 # Over-the-air packages of the app's code (`flow_engine::updates`).
 flow-engine.workspace = true
+flow-updater.workspace = true
 serde_json.workspace = true
+windows.workspace = true
+windows-core.workspace = true

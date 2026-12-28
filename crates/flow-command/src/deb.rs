@@ -100,6 +100,7 @@ pub(crate) fn build(spec: &DebSpec) -> anyhow::Result<DebOutput> {
 }
 
 /// Writes `spec` next to the other Linux artifacts.
+#[cfg(test)]
 pub(crate) fn write(out: &Path, spec: &DebSpec) -> anyhow::Result<PathBuf> {
     let built = build(spec)?;
     let path = out.join(&built.file_name);
@@ -107,6 +108,22 @@ pub(crate) fn write(out: &Path, spec: &DebSpec) -> anyhow::Result<PathBuf> {
     if let Some(packages) = &built.packages {
         let record = out.join("Packages");
         fs::write(&record, packages).with_context(|| format!("write {}", record.display()))?;
+    }
+    Ok(path)
+}
+
+/// Writes `spec` next to the other Linux artifacts using `file_name`.
+pub(crate) fn write_named(out: &Path, spec: &DebSpec, file_name: &str) -> anyhow::Result<PathBuf> {
+    let built = build(spec)?;
+    let path = out.join(file_name);
+    fs::write(&path, &built.deb).with_context(|| format!("write {}", path.display()))?;
+    if let Some(packages) = &built.packages {
+        let record = out.join("Packages");
+        let rewritten = packages.replace(
+            &format!("Filename: {}", built.file_name),
+            &format!("Filename: {file_name}"),
+        );
+        fs::write(&record, rewritten).with_context(|| format!("write {}", record.display()))?;
     }
     Ok(path)
 }

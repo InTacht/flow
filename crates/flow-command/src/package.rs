@@ -1834,12 +1834,29 @@ pub(crate) fn package(mut options: PackageOptions<'_>) -> anyhow::Result<()> {
             let path = options.out.join(format!("{executable}.entitlements"));
             entitlements.to_file_xml(&path)?;
             codesign(&app, identity, Some(&path))?;
-            let ipa = options.out.join(format!("{name}.ipa"));
+            let version = config.version.as_deref().unwrap_or("1.0.0");
+            let build = config.build.unwrap_or(1);
+            let ipa = options
+                .out
+                .join(artifact_filename(&name, version, build, false, "ipa"));
             make_ipa(&app, &ipa)?;
             ui::done(format!("packaged {}", ui::path(&ipa)));
         }
     }
     Ok(())
+}
+
+/// Formats a packaged artifact filename:
+/// `{name}-{setup-}{version}-{build}.{ext}` (`"setup-"` only when `is_setup`).
+pub(crate) fn artifact_filename(
+    name: &str,
+    version: &str,
+    build: u32,
+    is_setup: bool,
+    ext: &str,
+) -> String {
+    let prefix = if is_setup { "setup-" } else { "" };
+    format!("{name}-{prefix}{version}-{build}.{ext}")
 }
 
 /// A desktop app to package: its name, id and executable file name.
@@ -1965,10 +1982,15 @@ fn package_android(
     fs::create_dir_all(options.out)?;
     let target_sdk = config.android.target_sdk()?;
     let permissions = config.android.permissions()?;
-    let apk_path = options
-        .out
-        .join(format!("{name}.{}", options.format.extension()));
     let version = config.version.as_deref().unwrap_or("1.0.0");
+    let build = config.build.unwrap_or(1);
+    let apk_path = options.out.join(artifact_filename(
+        name,
+        version,
+        build,
+        false,
+        options.format.extension(),
+    ));
     // `android/res/` next to `flow.json`: the app's own resources.
     let config_dir = flow_bundler::app_dir::config_dir_of(options.entry);
     let app_dir = config_dir.as_path();
@@ -2112,7 +2134,9 @@ fn write_deb(
         icon,
         apt_packages: apt,
     };
-    crate::deb::write(options.out, &spec)
+    let build = config.build.unwrap_or(1);
+    let file_name = artifact_filename(name, version, build, false, "deb");
+    crate::deb::write_named(options.out, &spec, &file_name)
 }
 
 fn write_dmg(
@@ -2143,7 +2167,11 @@ fn write_dmg(
     }
     let stage = options.out.join(format!(".{name}-dmg"));
     crate::macos::stage(&stage, app, &layout)?;
-    let image = options.out.join(format!("{name}.dmg"));
+    let version = config.version.as_deref().unwrap_or("1.0.0");
+    let build = config.build.unwrap_or(1);
+    let image = options
+        .out
+        .join(artifact_filename(name, version, build, false, "dmg"));
     crate::macos::create_image(&stage, &layout, &image)?;
     let _ = fs::remove_dir_all(&stage);
     Ok(image)
@@ -2213,7 +2241,10 @@ fn package_linux(
         dir.join(format!("{id}.metainfo.xml")),
         crate::linux_store::metainfo(&store_app),
     )?;
-    let archive = options.out.join(format!("{name}.tar.gz"));
+    let build = config.build.unwrap_or(1);
+    let archive = options
+        .out
+        .join(artifact_filename(name, version, build, false, "tar.gz"));
     let _ = fs::remove_file(&archive);
     let output = Command::new("tar")
         .arg("-czf")
@@ -2245,7 +2276,7 @@ fn package_linux(
     match options.format {
         crate::android::Format::Appimage => {
             let step = ui::Step::start(format!("making the AppImage of {name}"));
-            let image = crate::linux_store::appimage(&dir, options.out, &store_app)?;
+            let image = crate::linux_store::appimage(&dir, options.out, &store_app, build)?;
             step.done(format!("packaged {}", ui::path(&image)));
         }
         crate::android::Format::Flatpak => {
@@ -5339,6 +5370,18 @@ mod tests {
         assert!(
             error.contains("macos.infoPlist.LSMinimumSystemVersion: \"13.0\" is below"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn artifact_filename_formats_setup_and_regular_packages() {
+        assert_eq!(
+            artifact_filename("Acme", "0.4.0", 7, false, "zip"),
+            "Acme-0.4.0-7.zip"
+        );
+        assert_eq!(
+            artifact_filename("Acme", "0.4.0", 7, true, "exe"),
+            "Acme-setup-0.4.0-7.exe"
         );
     }
 }

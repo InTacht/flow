@@ -32,6 +32,7 @@ mod notifications;
 mod os;
 mod picker;
 mod process;
+pub mod setup;
 mod share;
 mod storage;
 mod updater;
@@ -105,8 +106,10 @@ pub fn registries() -> &'static [Registry] {
         };
         let mut updater = Registry::runtime("@intacht/flow/updater");
         updater.module::<updater::Updater>();
+        let mut setup = Registry::runtime("@intacht/flow/setup");
+        setup.module::<setup::Setup>();
         vec![
-            flow, desktop, mobile, os, net, process, fs, websocket, updater,
+            flow, desktop, mobile, os, net, process, fs, websocket, updater, setup,
         ]
     })
 }

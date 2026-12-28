@@ -2324,9 +2324,13 @@ version = "0.4.0"
 dependencies = [
  "flow-base",
  "flow-engine",
+ "flow-kernel",
  "flow-platform-windows",
+ "flow-updater",
  "log",
  "serde_json",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

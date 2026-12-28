@@ -38,6 +38,13 @@ pub mod install;
 ))]
 pub mod delta;
 
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+))]
+pub mod windows_setup;
+
 pub mod policy;
 
 pub use policy::{PayloadFile, js_assets_only, store_requirement};

@@ -22,6 +22,22 @@ mod tests {
         flow_kernel::element::declarations(registry, &[])
     }
 
+    fn setup_declarations() -> String {
+        let registry = flow_kernel::runtime::registries()
+            .iter()
+            .find(|registry| registry.specifier() == Some("@intacht/flow/setup"))
+            .expect("setup module");
+        flow_kernel::element::declarations(registry, &[])
+    }
+
+    #[test]
+    fn setup_module_is_declared() {
+        let text = setup_declarations();
+        for name in ["Setup", "info", "run", "launch", "close"] {
+            assert!(text.contains(name), "{name} missing from {text}");
+        }
+    }
+
     #[test]
     fn use_updater_is_declared_with_its_fields_and_actions() {
         let text = updater_declarations();

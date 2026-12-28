@@ -76,6 +76,7 @@ pub(crate) fn package(
         fs::copy(&asset.source, &dest).with_context(|| format!("copy {}", asset.path))?;
     }
     let version = config.version.as_deref().unwrap_or("1.0.0");
+    let build = config.build.unwrap_or(1);
     let info = crate::package::desktop_app_json(config, name, id, version);
     fs::write(resources.join("app.json"), info.to_string())?;
     if let Some(icon) = config.icon(crate::package::PackageTarget::Windows) {
@@ -84,7 +85,9 @@ pub(crate) fn package(
         set_icon(&exe, &images)
             .with_context(|| format!("embed {} in {}", icon.display(), exe.display()))?;
     }
-    let archive = options.out.join(format!("{name}.zip"));
+    let archive = options.out.join(crate::package::artifact_filename(
+        name, version, build, false, "zip",
+    ));
     zip_dir(&dir, name, &archive).with_context(|| format!("create {}", archive.display()))?;
     crate::updater::copy_archive(config, name, &update_platform(), &archive, options.out)?;
     step.done(format!(
@@ -92,9 +95,11 @@ pub(crate) fn package(
         ui::path(&dir),
         ui::path(&archive)
     ));
-    installer(options, name, id, version, &dir, &exe)?;
+    installer(options, name, id, version, build, &dir, &exe)?;
     if options.format == crate::android::Format::Msix {
-        let msix = options.out.join(format!("{name}.msix"));
+        let msix = options.out.join(crate::package::artifact_filename(
+            name, version, build, false, "msix",
+        ));
         let step = ui::Step::start(format!("packaging {}", ui::path(&msix)));
         let executable = exe.file_name().unwrap().to_string_lossy().into_owned();
         let identity =
@@ -126,14 +131,15 @@ pub(crate) fn package(
     Ok(())
 }
 
-/// Writes the Windows installer `flow.json` asked for. Omitted and `"inno"`
-/// keep the Inno Setup script. `"setup-exe"` writes a self-extracting
-/// `Setup.exe`. `"msix"` leaves the MSIX path (`--format msix`) to do it.
+/// Writes the Windows installer `flow.json` asked for. Omitted and
+/// `"setup-exe"` write the self-extracting `Setup.exe`. `"inno"` keeps the
+/// Inno Setup script. `"msix"` leaves the MSIX path (`--format msix`) to do it.
 fn installer(
     options: &PackageOptions<'_>,
     name: &str,
     id: &str,
     version: &str,
+    build: u32,
     dir: &Path,
     exe: &Path,
 ) -> anyhow::Result<()> {
@@ -143,35 +149,38 @@ fn installer(
         .as_ref()
         .map(|installer| installer.windows_format())
         .transpose()?
-        .unwrap_or(crate::installer::WindowsFormat::Inno);
+        .unwrap_or(crate::installer::WindowsFormat::SetupExe);
     match format {
         crate::installer::WindowsFormat::Inno => {
-            inno_installer(options.out, name, id, version, dir, exe)
+            inno_installer(options.out, name, id, version, build, dir, exe)
         }
         crate::installer::WindowsFormat::Msix => {
             ui::note(
-                "installer.desktop.windows.format is \"msix\": the Inno Setup script is skipped; pass --format msix to build the MSIX package",
+                "installer.desktop.windows.format is \"msix\": the installer executable is skipped; pass --format msix to build the MSIX package",
             );
             Ok(())
         }
         crate::installer::WindowsFormat::SetupExe => {
-            setup_exe(options, name, id, version, dir, exe)
+            setup_exe(options, name, id, version, build, dir, exe)
         }
     }
 }
 
-/// `<out>/<stem>-setup.exe`: the Windows runner as the host, the app icon
-/// embedded, then the self-extracting trailer.
+/// `<out>/<stem>-setup-<version>-<build>.exe`: the Windows runner as the
+/// host, the app icon embedded, then the self-extracting trailer.
 fn setup_exe(
     options: &PackageOptions<'_>,
     name: &str,
     id: &str,
     version: &str,
+    build: u32,
     dir: &Path,
     exe: &Path,
 ) -> anyhow::Result<()> {
     let stem = file_stem(name);
-    let setup = options.out.join(format!("{stem}-setup.exe"));
+    let setup = options.out.join(crate::package::artifact_filename(
+        &stem, version, build, true, "exe",
+    ));
     let step = ui::Step::start(format!("packing {}", ui::path(&setup)));
     let host = fs::read(exe).with_context(|| format!("read {}", exe.display()))?;
     let ico_path = dir.join("flow").join("icon.ico");
@@ -190,6 +199,8 @@ fn setup_exe(
         .and_then(|windows| windows.entry.as_deref());
     let (ui_path, ui_bytes, ui_name) = crate::windows_setup::setup_ui(&app_dir, entry)?;
     files.push((ui_path, ui_bytes));
+    let setup_bytecode = compile_setup_bytecode(&app_dir, entry)?;
+    files.push(("flow/setup/bundle.flowc".to_owned(), setup_bytecode));
     if let Some(installer) = &options.config.installer {
         for companion in &installer.desktop.companions {
             let source = app_dir.join(companion.bin.replace('\\', "/"));
@@ -220,6 +231,27 @@ fn setup_exe(
     fs::write(&setup, bytes).with_context(|| format!("write {}", setup.display()))?;
     step.done(format!("built the installer {}", ui::path(&setup)));
     Ok(())
+}
+
+fn compile_setup_bytecode(app_dir: &Path, entry: Option<&str>) -> anyhow::Result<Vec<u8>> {
+    match entry {
+        Some(rel) => {
+            let path = app_dir.join(rel.replace('\\', "/"));
+            let built = crate::build::compile(&path, true)
+                .map_err(|e| anyhow::anyhow!("building {} failed:\n{}", path.display(), e.plain))?;
+            Ok(built.bytecode)
+        }
+        None => {
+            let dir = std::env::temp_dir().join(format!("flow-setup-ui-{}", std::process::id()));
+            fs::create_dir_all(&dir)?;
+            let path = dir.join("Setup.tsx");
+            fs::write(&path, crate::windows_setup::DEFAULT_SETUP_TSX)?;
+            let result = crate::build::compile(&path, true)
+                .map_err(|e| anyhow::anyhow!("building {} failed:\n{}", path.display(), e.plain));
+            let _ = fs::remove_dir_all(&dir);
+            Ok(result?.bytecode)
+        }
+    }
 }
 
 /// Files under `dir`, relative, with `/` separators.
@@ -269,6 +301,7 @@ fn inno_installer(
     name: &str,
     id: &str,
     version: &str,
+    build: u32,
     dir: &Path,
     exe: &Path,
 ) -> anyhow::Result<()> {
@@ -282,6 +315,7 @@ fn inno_installer(
     let icon_rel = Path::new(dir.file_name().unwrap_or_default())
         .join("flow")
         .join("icon.ico");
+    let setup_base = format!("{stem}-setup-{version}-{build}");
     let script = inno_script(&InnoApp {
         name,
         id,
@@ -294,7 +328,7 @@ fn inno_installer(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| name.to_owned()),
         exe: &exe_name,
-        setup: &format!("{stem}-setup"),
+        setup: &setup_base,
         icon: icon
             .is_file()
             .then(|| icon_rel.to_string_lossy().replace('/', "\\")),
@@ -307,7 +341,7 @@ fn inno_installer(
         ));
         return Ok(());
     };
-    let setup = out.join(format!("{stem}-setup.exe"));
+    let setup = out.join(format!("{setup_base}.exe"));
     let step = ui::Step::start(format!("compiling {}", ui::path(&setup)));
     let output = Command::new(&iscc)
         .arg("/Q")
@@ -975,5 +1009,12 @@ mod tests {
         assert!(msg.contains("truncated") || msg.contains("PE"), "{msg}");
         assert_eq!(fs::read(&exe).unwrap(), b"MZ");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn compile_setup_bytecode_bundles_default_tsx() {
+        let bytecode =
+            compile_setup_bytecode(Path::new("."), None).unwrap_or_else(|err| panic!("{err:#}"));
+        assert!(!bytecode.is_empty());
     }
 }
