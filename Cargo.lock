@@ -2226,7 +2226,7 @@ dependencies = [
  "md-5 0.10.6",
  "rustc-hash 2.1.3",
  "serde_json",
- "sha1 0.10.7",
+ "sha1 0.11.0",
  "sha2 0.10.9",
  "ttf-parser",
  "unicode-bidi",
