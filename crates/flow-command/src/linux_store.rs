@@ -498,7 +498,12 @@ pub(crate) fn which(tool: &str) -> Option<PathBuf> {
 /// `<out>/<name>-<arch>.AppImage` from the packaged directory `dir`, with
 /// `appimagetool`; the AppDir it is made of stays in `<out>/<name>.AppDir`.
 /// The AppImage runs on the system's GTK 4, like the `.tar.gz`.
-pub(crate) fn appimage(dir: &Path, out: &Path, app: &LinuxApp<'_>) -> anyhow::Result<PathBuf> {
+pub(crate) fn appimage(
+    dir: &Path,
+    out: &Path,
+    app: &LinuxApp<'_>,
+    build_num: u32,
+) -> anyhow::Result<PathBuf> {
     let id = app.id;
     let appdir = out.join(format!("{}.AppDir", app.name));
     if appdir.exists() {
@@ -537,7 +542,13 @@ pub(crate) fn appimage(dir: &Path, out: &Path, app: &LinuxApp<'_>) -> anyhow::Re
             appdir.display()
         );
     };
-    let image = out.join(format!("{}-{}.AppImage", app.name, arch()));
+    let image = out.join(crate::package::artifact_filename(
+        app.name,
+        app.version,
+        build_num,
+        false,
+        "AppImage",
+    ));
     let _ = fs::remove_file(&image);
     let output = Command::new(&tool)
         .env("ARCH", arch())

@@ -6,41 +6,220 @@
 //! the SHA-256 of those two, an optional Ed25519 signature, and a
 //! fixed-size footer. The footer sits at EOF, so the host finds the
 //! payload with one seek and does not parse the PE to do it.
-//!
-//! Inno Setup remains the packager when `installer.desktop.windows.format`
-//! is omitted or `"inno"`.
 
-use std::io::{Cursor, Read as _};
-
-use anyhow::{Context as _, bail, ensure};
-use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, VerifyingKey};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
+use anyhow::{Context as _, ensure};
+use ed25519_dalek::{Signer as _, SigningKey};
+#[cfg(windows)]
+pub(crate) use flow_updater::windows_setup::InstallPlan;
+pub(crate) use flow_updater::windows_setup::{
+    FLAG_SIGNED, FOOTER_LEN, OpenedSetup, Planned, SetupAction, SetupCli, SetupHooks,
+    SetupManifest, SetupShortcuts, UserLayout, VERSION, apply_path, digest_of, footer, pack_files,
+    plan, sign_message,
+};
+#[cfg(test)]
+pub(crate) use flow_updater::windows_setup::{MAGIC, encode_lnk};
 
 use crate::installer::{InstallerConfig, windows_user_data_dirs};
 
-/// Footer magic, 8 bytes, at the end of `Setup.exe`.
-const MAGIC: &[u8; 8] = b"FLOWSTP1";
-/// This trailer's version.
-const VERSION: u32 = 1;
-/// The footer is this many bytes, always.
-const FOOTER_LEN: usize = 160;
-/// Bit 0 of the footer flags: an Ed25519 signature covers the digest.
-const FLAG_SIGNED: u32 = 1;
-/// Domain separator for the signature, so it is not a signature of anything else.
-const SIGN_CONTEXT: &[u8] = b"flow.setup.exe.v1";
-/// `ceiling: 512 MiB uncompressed payload, revisit: a real app larger than that.`
-const MAX_PAYLOAD: u64 = 512 * 1024 * 1024;
-
 /// The built-in setup screen. An app replaces it with
 /// `installer.desktop.windows.entry`.
-pub(crate) const DEFAULT_SETUP_TSX: &str = r#"// Built-in Flow setup. The app replaces this file with
-// installer.desktop.windows.entry.
+pub(crate) const DEFAULT_SETUP_TSX: &str = r#"import { mount, signal, Text, View } from "@intacht/flow";
+import { Input } from "@intacht/flow/base";
+import { Setup, type SetupInfo, type SetupResult } from "@intacht/flow/setup";
+
 export const actions = ["install", "repair", "uninstallKeepData", "uninstallClean"] as const;
 
-export default function FlowSetup() {
-  return null;
+function FlowSetup() {
+  const info = signal<SetupInfo | null>(null);
+  const installDir = signal("");
+  const startMenu = signal(true);
+  const desktop = signal(true);
+  const registerPath = signal(false);
+  const busy = signal(false);
+  const result = signal<SetupResult | null>(null);
+  const error = signal<string | null>(null);
+
+  void Setup.info()
+    .then((data) => {
+      if (data) {
+        info.set(data);
+        installDir.set(data.defaultInstallDir);
+        startMenu.set(data.startMenu);
+        desktop.set(data.desktop);
+        registerPath.set(data.registerPath);
+      }
+    })
+    .catch((e) => {
+      error.set(String(e));
+    });
+
+  async function runAction(action: string) {
+    if (busy()) return;
+    busy.set(true);
+    error.set(null);
+    try {
+      const res = await Setup.run({
+        action,
+        installDir: installDir(),
+        startMenu: startMenu(),
+        desktop: desktop(),
+        registerPath: registerPath(),
+      });
+      result.set(res);
+      if (!res.ok) {
+        error.set(res.message);
+      }
+    } catch (e) {
+      error.set(String(e));
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  return (
+    <View class="flex-1 bg-[#141415] text-[#f4f4f5] p-6 justify-between">
+      <View class="gap-3">
+        <Text class="text-xl font-semibold text-[#ffffff]">
+          {info() ? `${info()!.name} Setup` : "Setup"}
+        </Text>
+        <Text class="text-sm text-[#a1a1aa]">
+          {info()
+            ? `Version ${info()!.version} (${info()!.signed ? "Signed" : "Verified SHA-256"})`
+            : "Loading package details..."}
+        </Text>
+
+        {!result() && info() && (
+          <View class="gap-3 mt-2">
+            <View class="gap-1">
+              <Text class="text-xs text-[#a1a1aa]">Install location</Text>
+              <Input
+                value={installDir()}
+                onChange={(text) => installDir.set(text)}
+                class="bg-[#1c1c1e] border border-[#2c2c2e] rounded-md px-3 py-2 text-sm text-[#ffffff]"
+              />
+            </View>
+
+            {info()!.mode !== "uninstall" && (
+              <View class="gap-2">
+                <View
+                  onPress={() => startMenu.set(!startMenu())}
+                  class="flex-row items-center gap-2 py-1"
+                >
+                  <Text class="text-sm text-[#e4e4e7]">
+                    {startMenu() ? "[x]" : "[ ]"} Add Start Menu shortcut
+                  </Text>
+                </View>
+                <View
+                  onPress={() => desktop.set(!desktop())}
+                  class="flex-row items-center gap-2 py-1"
+                >
+                  <Text class="text-sm text-[#e4e4e7]">
+                    {desktop() ? "[x]" : "[ ]"} Add Desktop shortcut
+                  </Text>
+                </View>
+                {info()!.cliName.length > 0 && (
+                  <View
+                    onPress={() => registerPath.set(!registerPath())}
+                    class="flex-row items-center gap-2 py-1"
+                  >
+                    <Text class="text-sm text-[#e4e4e7]">
+                      {registerPath() ? "[x]" : "[ ]"} Add {info()!.cliName} to PATH
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
+        {result() && result()!.ok && (
+          <View class="bg-[#1c1c1e] border border-[#2c2c2e] rounded-md p-4 gap-1 mt-2">
+            <Text class="text-sm font-medium text-[#4ade80]">Complete</Text>
+            <Text class="text-sm text-[#e4e4e7]">{result()!.message}</Text>
+          </View>
+        )}
+
+        {error() && (
+          <View class="bg-[#2a1515] border border-[#7f1d1d] rounded-md p-3 mt-2">
+            <Text class="text-sm text-[#fca5a5]">{error()}</Text>
+          </View>
+        )}
+      </View>
+
+      <View class="flex-row justify-end gap-2 pt-4">
+        <View
+          onPress={() => {
+            void Setup.close();
+          }}
+          class="px-4 py-2 rounded-md bg-[#27272a]"
+        >
+          <Text class="text-sm text-[#e4e4e7]">Close</Text>
+        </View>
+
+        {!result()?.ok && info()?.mode === "uninstall" && (
+          <View class="flex-row gap-2">
+            <View
+              onPress={() => {
+                void runAction("uninstallKeepData");
+              }}
+              class="px-4 py-2 rounded-md bg-[#dc2626]"
+            >
+              <Text class="text-sm font-medium text-[#ffffff]">
+                {busy() ? "Removing..." : "Uninstall"}
+              </Text>
+            </View>
+            <View
+              onPress={() => {
+                void runAction("uninstallClean");
+              }}
+              class="px-4 py-2 rounded-md bg-[#7f1d1d]"
+            >
+              <Text class="text-sm font-medium text-[#ffffff]">Remove Data Too</Text>
+            </View>
+          </View>
+        )}
+
+        {!result()?.ok && info() && info()!.mode !== "uninstall" && (
+          <View class="flex-row gap-2">
+            {info()!.installed && (
+              <View
+                onPress={() => {
+                  void runAction("repair");
+                }}
+                class="px-4 py-2 rounded-md bg-[#27272a]"
+              >
+                <Text class="text-sm font-medium text-[#ffffff]">Repair</Text>
+              </View>
+            )}
+            <View
+              onPress={() => {
+                void runAction("install");
+              }}
+              class="px-4 py-2 rounded-md bg-[#2563eb]"
+            >
+              <Text class="text-sm font-medium text-[#ffffff]">
+                {busy() ? "Installing..." : info()!.installed ? "Update" : "Install"}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {result()?.ok && info()?.mode !== "uninstall" && (
+          <View
+            onPress={() => {
+              void Setup.launch();
+            }}
+            class="px-4 py-2 rounded-md bg-[#2563eb]"
+          >
+            <Text class="text-sm font-medium text-[#ffffff]">Launch {info()?.name ?? "App"}</Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
 }
+
+mount(FlowSetup);
 "#;
 
 /// What [`build_setup_exe`] appends to the host.
@@ -55,179 +234,6 @@ pub(crate) struct SetupParts<'a> {
     pub(crate) manifest: &'a SetupManifest,
     /// Signs the payload digest. Absent: the trailer carries only SHA-256.
     pub(crate) key: Option<&'a SigningKey>,
-}
-
-/// The JSON stored in the trailer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SetupManifest {
-    /// Trailer manifest version. `1`.
-    pub(crate) format: u32,
-    /// The app id.
-    pub(crate) id: String,
-    /// The display name.
-    pub(crate) name: String,
-    /// The app version.
-    pub(crate) version: String,
-    /// `"user"` or `"machine"`.
-    pub(crate) default_scope: String,
-    /// The setup may offer a per-machine install.
-    pub(crate) allow_machine_scope: bool,
-    /// Shortcuts to create.
-    pub(crate) shortcuts: SetupShortcuts,
-    /// Command-line registration.
-    pub(crate) cli: SetupCli,
-    /// Programs beside the app.
-    pub(crate) companions: Vec<SetupCompanion>,
-    /// Commands the plan records. The plan does not run them.
-    pub(crate) hooks: SetupHooks,
-    /// Windows data directories, still containing `%APPDATA%` and the like.
-    pub(crate) user_data_dirs: Vec<String>,
-    /// The app executable's file name inside the install directory.
-    pub(crate) exe: String,
-    /// `"default"`, or the app's `installer.desktop.windows.entry`.
-    pub(crate) ui: String,
-    /// The per-user install directory with environment strings still in it.
-    /// [`build_setup_exe`] writes this.
-    #[serde(default)]
-    pub(crate) default_install_dir: String,
-}
-
-/// Shortcut flags in the trailer manifest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SetupShortcuts {
-    /// A Start menu `.lnk`.
-    pub(crate) start_menu: bool,
-    /// A desktop `.lnk`.
-    pub(crate) desktop: bool,
-}
-
-/// CLI registration in the trailer manifest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SetupCli {
-    /// The command name, when the app has one.
-    pub(crate) name: Option<String>,
-    /// Add the install directory to the user `PATH`.
-    pub(crate) register_path: bool,
-    /// Shells that receive a completion script.
-    pub(crate) completions: Vec<String>,
-}
-
-/// A companion recorded in the manifest.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SetupCompanion {
-    /// Its name.
-    pub(crate) name: String,
-    /// Its path inside the payload archive.
-    pub(crate) bin: String,
-    /// Register a per-user Windows background task.
-    pub(crate) windows_background_task: bool,
-}
-
-/// Hook command lines.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(crate) struct SetupHooks {
-    /// After install or repair.
-    pub(crate) post_install: Option<String>,
-    /// Before a native update.
-    pub(crate) pre_update: Option<String>,
-    /// Before uninstall.
-    pub(crate) pre_uninstall: Option<String>,
-}
-
-/// A verified payload.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct OpenedSetup {
-    /// The PE host, icon included, trailer excluded.
-    pub(crate) host: Vec<u8>,
-    /// Archive members, paths as they were packed.
-    pub(crate) files: Vec<(String, Vec<u8>)>,
-    /// The manifest.
-    pub(crate) manifest: SetupManifest,
-    /// The signature checked.
-    pub(crate) signed: bool,
-}
-
-/// What the setup is about to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SetupAction {
-    /// Copy the app into place.
-    Install,
-    /// Copy the app again. Data directories stay.
-    Repair,
-    /// Remove the app, its shortcuts, and its `PATH` entry. Data stays.
-    UninstallKeepData,
-    /// [`Self::UninstallKeepData`], then the data directories too.
-    UninstallClean,
-}
-
-/// The directories a per-user plan substitutes for environment variables.
-#[derive(Debug, Clone)]
-pub(crate) struct UserLayout {
-    /// `%LOCALAPPDATA%`.
-    pub(crate) local_app_data: String,
-    /// `%APPDATA%`.
-    pub(crate) roaming_app_data: String,
-    /// `%USERPROFILE%`.
-    pub(crate) profile: String,
-    /// `%ProgramFiles%`.
-    pub(crate) program_files: String,
-}
-
-impl UserLayout {
-    fn templates() -> Self {
-        Self {
-            local_app_data: "%LOCALAPPDATA%".to_owned(),
-            roaming_app_data: "%APPDATA%".to_owned(),
-            profile: "%USERPROFILE%".to_owned(),
-            program_files: "%ProgramFiles%".to_owned(),
-        }
-    }
-}
-
-/// One step of an install, repair, or uninstall.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Planned {
-    /// Write a payload file.
-    Write { path: String },
-    /// Delete a file or a directory tree.
-    Remove { path: String },
-    /// Leave this data directory alone.
-    Preserve { path: String },
-    /// Write a `.lnk` whose target is the app.
-    Shortcut { path: String, target: String },
-    /// Add `dir` to the user `PATH` if it is not already there.
-    PathAdd { dir: String },
-    /// Remove `dir` from the user `PATH`.
-    PathRemove { dir: String },
-    /// Create or replace the uninstall registration.
-    UninstallKey { key: String },
-    /// Delete the uninstall registration.
-    RemoveUninstallKey { key: String },
-    /// A hook command. Recorded, not executed.
-    Hook { when: String, command: String },
-    /// A companion binary. Its background task is recorded, not registered.
-    /// `ceiling: Windows background task registration, revisit: a task scheduler API.`
-    Companion { name: String, path: String },
-}
-
-/// The result of [`plan`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InstallPlan {
-    /// `"user"` or `"machine"`.
-    pub(crate) scope: String,
-    /// Where the app executable is installed.
-    pub(crate) install_dir: String,
-    /// Display name for the uninstall key.
-    pub(crate) display_name: String,
-    /// Display version for the uninstall key.
-    pub(crate) version: String,
-    /// Steps, in order.
-    pub(crate) steps: Vec<Planned>,
 }
 
 /// The setup manifest an app asks for. Shortcut flags default to on when
@@ -250,7 +256,7 @@ pub(crate) fn manifest_for(
                 .desktop
                 .companions
                 .iter()
-                .map(|companion| SetupCompanion {
+                .map(|companion| flow_updater::windows_setup::SetupCompanion {
                     name: companion.name.clone(),
                     bin: companion.bin.replace('\\', "/"),
                     windows_background_task: companion.service.windows_background_task,
@@ -338,7 +344,8 @@ pub(crate) fn build_setup_exe(parts: &SetupParts<'_>) -> anyhow::Result<Vec<u8>>
         &UserLayout::templates(),
         &names,
         None,
-    )?;
+    )
+    .map_err(anyhow::Error::msg)?;
     let path = apply_path("%PATH%", &preview.steps);
     if manifest.cli.register_path {
         ensure!(
@@ -347,7 +354,7 @@ pub(crate) fn build_setup_exe(parts: &SetupParts<'_>) -> anyhow::Result<Vec<u8>>
         );
     }
     manifest.default_install_dir = preview.install_dir;
-    let payload = pack_files(parts.files)?;
+    let payload = pack_files(parts.files).map_err(anyhow::Error::msg)?;
     let manifest_bytes = serde_json::to_vec(&manifest)?;
     let digest = digest_of(&payload, &manifest_bytes);
     let (flags, signature, public) = match parts.key {
@@ -380,473 +387,12 @@ pub(crate) fn build_setup_exe(parts: &SetupParts<'_>) -> anyhow::Result<Vec<u8>>
 /// Reads the trailer at EOF, checks SHA-256 and the signature, and unpacks
 /// the archive.
 pub(crate) fn open_setup(bytes: &[u8]) -> anyhow::Result<OpenedSetup> {
-    ensure!(
-        bytes.len() >= FOOTER_LEN + 2,
-        "Setup.exe is too small to carry a payload"
-    );
-    let footer = &bytes[bytes.len() - FOOTER_LEN..];
-    ensure!(
-        &footer[..8] == MAGIC.as_slice(),
-        "Setup.exe has no payload footer (expected FLOWSTP1 at EOF)"
-    );
-    let version = u32::from_le_bytes(footer[8..12].try_into().unwrap());
-    ensure!(
-        version == VERSION,
-        "unsupported Setup.exe payload version {version}"
-    );
-    let flags = u32::from_le_bytes(footer[12..16].try_into().unwrap());
-    let payload_len = u64::from_le_bytes(footer[16..24].try_into().unwrap());
-    let manifest_len = u64::from_le_bytes(footer[24..32].try_into().unwrap());
-    let stored = &footer[32..64];
-    let signature = &footer[64..128];
-    let public = &footer[128..160];
-    let body = payload_len
-        .checked_add(manifest_len)
-        .context("Setup.exe payload size overflows")?;
-    ensure!(
-        body <= MAX_PAYLOAD,
-        "Setup.exe payload is larger than {MAX_PAYLOAD} bytes"
-    );
-    let body = usize::try_from(body).context("Setup.exe payload does not fit this process")?;
-    ensure!(
-        bytes.len() >= FOOTER_LEN + body,
-        "Setup.exe payload lengths point outside the file"
-    );
-    let start = bytes.len() - FOOTER_LEN - body;
-    let payload_len = usize::try_from(payload_len).unwrap();
-    let payload = &bytes[start..start + payload_len];
-    let manifest_bytes = &bytes[start + payload_len..start + body];
-    let digest = digest_of(payload, manifest_bytes);
-    if stored != digest.as_slice() {
-        bail!("Setup.exe payload failed SHA-256 verification");
-    }
-    let signed = flags & FLAG_SIGNED != 0;
-    if signed {
-        let key_bytes: [u8; 32] = public
-            .try_into()
-            .context("Setup.exe public key is not 32 bytes")?;
-        let key = VerifyingKey::from_bytes(&key_bytes)
-            .map_err(|e| anyhow::anyhow!("Setup.exe public key is not Ed25519: {e}"))?;
-        let sig = Signature::from_slice(signature)
-            .map_err(|_| anyhow::anyhow!("Setup.exe signature is not 64 bytes"))?;
-        key.verify_strict(&sign_message(&digest), &sig)
-            .map_err(|_| anyhow::anyhow!("Setup.exe payload failed Ed25519 verification"))?;
-    } else {
-        ensure!(
-            signature.iter().all(|b| *b == 0) && public.iter().all(|b| *b == 0),
-            "Setup.exe is unsigned but its signature bytes are not empty"
-        );
-    }
-    let manifest: SetupManifest =
-        serde_json::from_slice(manifest_bytes).context("Setup.exe manifest is not JSON")?;
-    ensure!(
-        manifest.format == VERSION,
-        "unsupported Setup.exe manifest version {}",
-        manifest.format
-    );
-    let files = unpack_files(payload)?;
-    Ok(OpenedSetup {
-        host: bytes[..start].to_vec(),
-        files,
-        manifest,
-        signed,
-    })
-}
-
-/// Install, repair, or uninstall steps for `scope` (`None`: the manifest's
-/// default). Paths use backslashes. Machine scope is refused unless the
-/// manifest allows it.
-pub(crate) fn plan(
-    manifest: &SetupManifest,
-    action: SetupAction,
-    layout: &UserLayout,
-    files: &[String],
-    scope: Option<&str>,
-) -> anyhow::Result<InstallPlan> {
-    let scope = scope.unwrap_or(manifest.default_scope.as_str());
-    match scope {
-        "user" => {}
-        "machine" if manifest.allow_machine_scope => {}
-        "machine" => {
-            bail!("machine scope is not allowed (installer.desktop.windows.allowMachineScope)")
-        }
-        other => bail!("installer scope: expected \"user\" or \"machine\", got {other:?}"),
-    }
-    let stem = install_dir_name(&manifest.name);
-    let install_dir = if scope == "user" {
-        format!("{}\\Programs\\{stem}", layout.local_app_data)
-    } else {
-        format!("{}\\{stem}", layout.program_files)
-    };
-    let exe = format!("{install_dir}\\{}", manifest.exe);
-    let uninstall_key = format!(
-        "{}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
-        if scope == "user" { "HKCU" } else { "HKLM" },
-        manifest.id
-    );
-    let data_dirs: Vec<String> = manifest
-        .user_data_dirs
-        .iter()
-        .map(|dir| expand_data_dir(dir, layout))
-        .collect();
-    let mut steps = Vec::new();
-    let removing = matches!(
-        action,
-        SetupAction::UninstallKeepData | SetupAction::UninstallClean
-    );
-    if removing {
-        if let Some(command) = &manifest.hooks.pre_uninstall {
-            steps.push(Planned::Hook {
-                when: "preUninstall".to_owned(),
-                command: command.clone(),
-            });
-        }
-        steps.push(Planned::Remove {
-            path: install_dir.clone(),
-        });
-        for companion in &manifest.companions {
-            steps.push(Planned::Remove {
-                path: format!("{install_dir}\\{}", companion.bin.replace('/', "\\")),
-            });
-        }
-        if manifest.shortcuts.start_menu {
-            steps.push(Planned::Remove {
-                path: shortcut_path(layout, scope, &stem, false),
-            });
-        }
-        if manifest.shortcuts.desktop {
-            steps.push(Planned::Remove {
-                path: shortcut_path(layout, scope, &stem, true),
-            });
-        }
-        if manifest.cli.register_path {
-            steps.push(Planned::PathRemove {
-                dir: install_dir.clone(),
-            });
-        }
-        steps.push(Planned::RemoveUninstallKey { key: uninstall_key });
-        for dir in &data_dirs {
-            if action == SetupAction::UninstallClean {
-                steps.push(Planned::Remove { path: dir.clone() });
-            } else {
-                steps.push(Planned::Preserve { path: dir.clone() });
-            }
-        }
-    } else {
-        for file in files {
-            let relative = file.replace('/', "\\");
-            steps.push(Planned::Write {
-                path: format!("{install_dir}\\{relative}"),
-            });
-        }
-        if manifest.shortcuts.start_menu {
-            steps.push(Planned::Shortcut {
-                path: shortcut_path(layout, scope, &stem, false),
-                target: exe.clone(),
-            });
-        }
-        if manifest.shortcuts.desktop {
-            steps.push(Planned::Shortcut {
-                path: shortcut_path(layout, scope, &stem, true),
-                target: exe.clone(),
-            });
-        }
-        if manifest.cli.register_path {
-            steps.push(Planned::PathAdd {
-                dir: install_dir.clone(),
-            });
-        }
-        steps.push(Planned::UninstallKey { key: uninstall_key });
-        for companion in &manifest.companions {
-            steps.push(Planned::Companion {
-                name: companion.name.clone(),
-                path: format!("{install_dir}\\{}", companion.bin.replace('/', "\\")),
-            });
-        }
-        for dir in &data_dirs {
-            steps.push(Planned::Preserve { path: dir.clone() });
-        }
-        if let Some(command) = &manifest.hooks.post_install {
-            steps.push(Planned::Hook {
-                when: "postInstall".to_owned(),
-                command: command.clone(),
-            });
-        }
-    }
-    // Building a shortcut here keeps the `.lnk` writer on the install path.
-    if !removing && (manifest.shortcuts.start_menu || manifest.shortcuts.desktop) {
-        let _ = encode_lnk(&exe)?;
-    }
-    Ok(InstallPlan {
-        scope: scope.to_owned(),
-        install_dir,
-        display_name: manifest.name.clone(),
-        version: manifest.version.clone(),
-        steps,
-    })
-}
-
-/// `path` with every `PathAdd` and `PathRemove` in `steps` applied, in order.
-/// Adding a directory that is already present (ASCII case aside) changes
-/// nothing. Removing one that is absent changes nothing.
-pub(crate) fn apply_path(path: &str, steps: &[Planned]) -> String {
-    let mut path = path.to_owned();
-    for step in steps {
-        match step {
-            Planned::PathAdd { dir } => path = add_path_entry(&path, dir),
-            Planned::PathRemove { dir } => path = remove_path_entry(&path, dir),
-            _ => {}
-        }
-    }
-    path
-}
-
-fn add_path_entry(path: &str, dir: &str) -> String {
-    if split_path(path).iter().any(|entry| same_dir(entry, dir)) {
-        return path.to_owned();
-    }
-    if path.is_empty() {
-        dir.to_owned()
-    } else {
-        format!("{path};{dir}")
-    }
-}
-
-fn remove_path_entry(path: &str, dir: &str) -> String {
-    split_path(path)
-        .into_iter()
-        .filter(|entry| !same_dir(entry, dir))
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
-fn split_path(path: &str) -> Vec<&str> {
-    path.split(';').filter(|entry| !entry.is_empty()).collect()
-}
-
-fn same_dir(a: &str, b: &str) -> bool {
-    a.replace('/', "\\")
-        .eq_ignore_ascii_case(&b.replace('/', "\\"))
-}
-
-fn shortcut_path(layout: &UserLayout, scope: &str, stem: &str, desktop: bool) -> String {
-    if desktop {
-        return format!("{}\\Desktop\\{stem}.lnk", layout.profile);
-    }
-    let programs = if scope == "user" {
-        format!(
-            "{}\\Microsoft\\Windows\\Start Menu\\Programs",
-            layout.roaming_app_data
-        )
-    } else {
-        format!(
-            "{}\\Microsoft\\Windows\\Start Menu\\Programs",
-            layout.program_files
-        )
-    };
-    format!("{programs}\\{stem}.lnk")
-}
-
-fn expand_data_dir(raw: &str, layout: &UserLayout) -> String {
-    let mut path = raw.replace('/', "\\");
-    path = path.replace("%LOCALAPPDATA%", &layout.local_app_data);
-    path = path.replace("%APPDATA%", &layout.roaming_app_data);
-    path = path.replace("%USERPROFILE%", &layout.profile);
-    if let Some(rest) = path.strip_prefix("~\\") {
-        path = format!("{}\\{rest}", layout.profile);
-    } else if path == "~" {
-        path = layout.profile.clone();
-    }
-    path
-}
-
-/// `name` without the characters Windows refuses in a directory name.
-fn install_dir_name(name: &str) -> String {
-    let stem: String = name
-        .chars()
-        .filter(|c| {
-            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-        })
-        .collect();
-    let stem = stem.trim_end_matches(['.', ' ']).trim_start();
-    if stem.is_empty() {
-        "App".to_owned()
-    } else {
-        stem.to_owned()
-    }
-}
-
-fn pack_files(files: &[(String, Vec<u8>)]) -> anyhow::Result<Vec<u8>> {
-    let mut ordered: Vec<&(String, Vec<u8>)> = files.iter().collect();
-    ordered.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut seen = std::collections::BTreeSet::new();
-    let mut raw = Vec::new();
-    {
-        let mut builder = tar::Builder::new(&mut raw);
-        for (name, bytes) in ordered {
-            let name = name.replace('\\', "/");
-            ensure!(
-                !name.is_empty()
-                    && !name.starts_with('/')
-                    && !name.split('/').any(|part| part.is_empty() || part == ".."),
-                "payload path {name:?} leaves the archive"
-            );
-            ensure!(
-                seen.insert(name.clone()),
-                "payload path {name:?} is repeated"
-            );
-            let mut header = tar::Header::new_gnu();
-            header.set_path(&name)?;
-            header.set_size(bytes.len() as u64);
-            header.set_mode(0o644);
-            header.set_uid(0);
-            header.set_gid(0);
-            header.set_mtime(0);
-            header.set_entry_type(tar::EntryType::Regular);
-            header.set_cksum();
-            builder.append(&header, &bytes[..])?;
-        }
-        builder.finish()?;
-    }
-    zstd::stream::encode_all(Cursor::new(raw), 3).context("compress the setup payload")
-}
-
-fn unpack_files(payload: &[u8]) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
-    let raw =
-        zstd::stream::decode_all(Cursor::new(payload)).context("decompress the setup payload")?;
-    ensure!(
-        raw.len() as u64 <= MAX_PAYLOAD,
-        "Setup.exe payload expands past {MAX_PAYLOAD} bytes"
-    );
-    let mut archive = tar::Archive::new(Cursor::new(raw));
-    let mut files = Vec::new();
-    for entry in archive.entries()? {
-        let mut entry = entry?;
-        let path = entry
-            .path()
-            .context("a setup payload path is not Unicode")?
-            .into_owned();
-        let name = path.to_string_lossy().replace('\\', "/");
-        ensure!(
-            !name.is_empty()
-                && !name.starts_with('/')
-                && !name.split('/').any(|part| part.is_empty() || part == ".."),
-            "payload path {name:?} leaves the archive"
-        );
-        if !entry.header().entry_type().is_file() {
-            continue;
-        }
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes)?;
-        files.push((name, bytes));
-    }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(files)
-}
-
-fn digest_of(payload: &[u8], manifest: &[u8]) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    hasher.update(payload);
-    hasher.update(manifest);
-    hasher.finalize().into()
-}
-
-fn sign_message(digest: &[u8; 32]) -> Vec<u8> {
-    let mut message = Vec::with_capacity(SIGN_CONTEXT.len() + 1 + 32);
-    message.extend_from_slice(SIGN_CONTEXT);
-    message.push(0);
-    message.extend_from_slice(digest);
-    message
-}
-
-fn footer(
-    flags: u32,
-    payload_len: u64,
-    manifest_len: u64,
-    digest: &[u8; 32],
-    signature: &[u8; 64],
-    public: &[u8; 32],
-) -> [u8; FOOTER_LEN] {
-    let mut out = [0u8; FOOTER_LEN];
-    out[..8].copy_from_slice(MAGIC);
-    out[8..12].copy_from_slice(&VERSION.to_le_bytes());
-    out[12..16].copy_from_slice(&flags.to_le_bytes());
-    out[16..24].copy_from_slice(&payload_len.to_le_bytes());
-    out[24..32].copy_from_slice(&manifest_len.to_le_bytes());
-    out[32..64].copy_from_slice(digest);
-    out[64..128].copy_from_slice(signature);
-    out[128..160].copy_from_slice(public);
-    out
-}
-
-/// A `.lnk` whose target is `target`. The local path is stored twice: once
-/// as the link-info path and once as UTF-16 in the environment-variable
-/// extra block, which is where a non-ASCII name survives.
-fn encode_lnk(target: &str) -> anyhow::Result<Vec<u8>> {
-    let target = target.replace('/', "\\");
-    let units: Vec<u16> = target.encode_utf16().collect();
-    ensure!(
-        units.len() < 260,
-        "shortcut target is longer than 259 characters"
-    );
-    let mut out = Vec::with_capacity(76 + target.len() + 8 + 788);
-    out.extend_from_slice(&0x4Cu32.to_le_bytes());
-    out.extend_from_slice(&[
-        0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x46,
-    ]);
-    // HasLinkInfo | IsUnicode | HasExpString.
-    out.extend_from_slice(&(0x0000_0002u32 | 0x0000_0080 | 0x0000_0200).to_le_bytes());
-    out.extend_from_slice(&0x80u32.to_le_bytes());
-    out.extend_from_slice(&[0u8; 24]);
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&0i32.to_le_bytes());
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&[0u8; 12]);
-    debug_assert_eq!(out.len(), 76);
-
-    let ansi = target.replace(|c: char| !c.is_ascii(), "_");
-    let path = ansi.as_bytes();
-    let volume_size = 20u32;
-    let local_off = 28 + volume_size;
-    let suffix_off = local_off + path.len() as u32 + 1;
-    let info_size = suffix_off + 1;
-    out.extend_from_slice(&info_size.to_le_bytes());
-    out.extend_from_slice(&0x1Cu32.to_le_bytes());
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&28u32.to_le_bytes());
-    out.extend_from_slice(&local_off.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&suffix_off.to_le_bytes());
-    out.extend_from_slice(&volume_size.to_le_bytes());
-    out.extend_from_slice(&3u32.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(path);
-    out.push(0);
-    out.push(0);
-
-    let block_size = 4 + 4 + 260 + 260 * 2;
-    out.extend_from_slice(&(block_size as u32).to_le_bytes());
-    out.extend_from_slice(&0xA000_0001u32.to_le_bytes());
-    let mut ansi_buf = [0u8; 260];
-    ansi_buf[..path.len()].copy_from_slice(path);
-    out.extend_from_slice(&ansi_buf);
-    let mut uni = [0u16; 260];
-    uni[..units.len()].copy_from_slice(&units);
-    for unit in uni {
-        out.extend_from_slice(&unit.to_le_bytes());
-    }
-    out.extend_from_slice(&0u32.to_le_bytes());
-    Ok(out)
+    flow_updater::windows_setup::open_setup(bytes).map_err(anyhow::Error::msg)
 }
 
 /// Writes the per-user uninstall key, the user `PATH`, and the `.lnk`
 /// files in `plan`. Machine scope is refused: it needs elevation, and the
 /// default install does not.
-///
-/// `ceiling: called by the Setup.exe host when it runs, revisit: that host process.`
 #[cfg(windows)]
 #[allow(dead_code)]
 pub(crate) fn commit_user_registration(plan: &InstallPlan) -> anyhow::Result<()> {
@@ -860,7 +406,10 @@ pub(crate) fn commit_user_registration(plan: &InstallPlan) -> anyhow::Result<()>
                 if let Some(parent) = std::path::Path::new(path).parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::write(path, encode_lnk(target)?)?;
+                std::fs::write(
+                    path,
+                    flow_updater::windows_setup::encode_lnk(target).map_err(anyhow::Error::msg)?,
+                )?;
             }
             Planned::UninstallKey { key } => write_hkcu_values(
                 key.trim_start_matches("HKCU\\"),
@@ -1018,6 +567,8 @@ fn delete_hkcu_tree(subkey: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     fn layout() -> UserLayout {

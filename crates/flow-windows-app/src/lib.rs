@@ -10,10 +10,17 @@
 //! (`flow.json` `"root"`) calls [`run_rust`] with its root instead, built
 //! without the feature `js`: the runner then links no QuickJS.
 
+#[cfg(windows)]
+mod setup;
+
 /// Runs the release runner (until its window closes).
 #[cfg(all(windows, feature = "js"))]
 pub fn main() -> std::process::ExitCode {
     use flow_platform_windows::{AppSource, AssetBase, Bundle, run_app};
+
+    if let Some(code) = setup::maybe_run_setup() {
+        return code;
+    }
 
     let (dir, mut options) = setup();
     // SAFETY: the bytecode is a resource of this app's own package.
